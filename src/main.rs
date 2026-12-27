@@ -3,6 +3,7 @@ use std::process::ExitCode;
 
 mod carrier;
 mod options;
+mod origin;
 mod place;
 mod route;
 mod shell;
@@ -24,15 +25,22 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), String> {
-    let steps = match options::parse(std::env::args().skip(1))? {
+    let (origin, steps) = match options::parse(std::env::args().skip(1))? {
         Action::Help => return print(HELP),
         Action::Version => return print(VERSION),
-        Action::Write(steps) => steps,
+        Action::Write { origin, steps } => (origin, steps),
     };
     // Checked before reading, so that nobody pastes a command for nothing.
     let route = Route::parse(&steps)?;
-    let written = route.write(&read_command()?)?;
-    print(&format!("{written}\n"))
+    let mut command = read_command()?;
+    if let Some(origin) = origin {
+        let found = origin.read(&command)?;
+        if let Some(note) = found.note {
+            eprintln!("quotefor: {note}");
+        }
+        command = found.command;
+    }
+    print(&format!("{}\n", route.write(&command)?))
 }
 
 /// The command without the empty lines around it, which come from pasting.

@@ -88,6 +88,7 @@ func measure(sample string, all []Case) {
 			measureDestination(to, cases, &report)
 		}
 	}
+	measureOrigins(cases, &report)
 	pasted(cases)
 	check(os.WriteFile("results/"+sample+".txt", []byte(report.String()), 0o600))
 }

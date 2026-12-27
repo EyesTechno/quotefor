@@ -1,6 +1,6 @@
 //! The commands that carry another one to where it runs, such as `ssh web1 '...'`.
 
-use crate::shell::{for_command, for_container, quoted, tokens, words_without_shell};
+use crate::shell::{for_command, for_container, quoted, tokens, word, words_without_shell};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Carrier {
@@ -56,16 +56,6 @@ fn example(name: &str) -> &'static str {
         "ssh" => "web1",
         "docker" => "shop-db",
         _ => "shop-6d4cf56db6-x7k2p",
-    }
-}
-
-/// A name goes without quotes when it does not need them.
-fn word(name: &str) -> String {
-    let is_simple = |character: char| character.is_ascii_alphanumeric() || "@%_+:./-".contains(character);
-    if !name.is_empty() && name.chars().all(is_simple) {
-        name.to_string()
-    } else {
-        quoted(name)
     }
 }
 
