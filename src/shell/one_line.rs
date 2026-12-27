@@ -1,7 +1,7 @@
 //! Writes a script of several lines in only one, for the files that do not accept more.
 
 use super::dialect::{for_command, Shell};
-use super::lexer::tokens;
+use super::lexer::{tokens, REDIRECTIONS};
 use super::token::{Kind, Token};
 
 /// After these the shell expects a command, so there is no `;`.
@@ -37,6 +37,8 @@ fn joined(pieces: &[Token]) -> Option<String> {
             (Kind::Blank | Kind::SoftNewline, Gap::NewCommand) => Gap::NewCommand,
             (Kind::Blank, Gap::None) => Gap::Blank(piece.text),
             (Kind::Blank | Kind::SoftNewline, _) => Gap::Blank(" "),
+            // An empty one has no line break, and it still needs its own line.
+            (Kind::HereDocument, _) => return None,
             _ if piece.text.contains('\n') => return None,
             _ => {
                 line.push_str(separator(gap, last, piece));
@@ -55,9 +57,14 @@ fn separator<'a>(gap: Gap<'a>, last: Option<&Token>, next: &Token) -> &'a str {
         Gap::None => "",
         Gap::Blank(text) => text,
         Gap::NewCommand if is_open(last) || matches!(next.kind, Kind::CloseCommand | Kind::CloseGroup) => "",
-        Gap::NewCommand if expects_command(last) || next.kind == Kind::Operator => " ",
+        Gap::NewCommand if expects_command(last) || ends_command(next) => " ",
         Gap::NewCommand => "; ",
     }
+}
+
+/// `;;` or `)`, but not the `>` of `> file` in its own line, which is a command.
+fn ends_command(piece: &Token) -> bool {
+    piece.kind == Kind::Operator && !piece.is_operator(&REDIRECTIONS)
 }
 
 fn is_open(piece: &Token) -> bool {
@@ -104,6 +111,14 @@ mod tests {
         check("(\n  ls\n)", "(ls)");
         check("a=$(\n  ls\n)", "a=$(ls)");
         check("f() {\n  ls\n}\nf", "f() { ls; }; f");
+        check("function f {\n  ls\n}\nf", "function f { ls; }; f");
+        check("function f\n{\n  ls\n}\nf", "function f { ls; }; f");
+    }
+
+    #[test]
+    fn a_file_that_is_emptied_in_its_own_line_is_another_command() {
+        check("cp a b\n> a.log\nls", "cp a b; > a.log; ls");
+        check("if true; then\n  > a.log\nfi", "if true; then > a.log; fi");
     }
 
     #[test]
@@ -121,5 +136,6 @@ mod tests {
     fn a_text_of_several_lines_goes_through_printf() {
         check("echo 'a\n50%'", r#"sh -c "$(printf 'echo '\''a\n50%%'\''')""#);
         check("cat <<EOF\n\\a\nEOF", r#"sh -c "$(printf 'cat <<EOF\n\134a\nEOF')""#);
+        check("cat > a <<EOF\nEOF\nls", r#"sh -c "$(printf 'cat > a <<EOF\nEOF\nls')""#);
     }
 }

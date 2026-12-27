@@ -8,7 +8,7 @@ const OPERATORS: [&str; 21] = [
     "&>>", "<<<", "<<-", ";;&", "&&", "||", ";;", ";&", "|&", "&>", "<<", ">>", "<&", ">&", "<>", ">|", "|", "&", ";",
     "<", ">",
 ];
-const REDIRECTIONS: [&str; 12] = ["&>>", "<<<", "<<-", "&>", "<<", ">>", "<&", ">&", "<>", ">|", "<", ">"];
+pub const REDIRECTIONS: [&str; 12] = ["&>>", "<<<", "<<-", "&>", "<<", ">>", "<&", ">&", "<>", ">|", "<", ">"];
 const CASE_SEPARATORS: [&str; 3] = [";;", ";&", ";;&"];
 
 const KEYWORDS: [&str; 20] = [
@@ -262,7 +262,9 @@ impl<'a> Lexer<'a> {
             true => self.keyword(end),
             false => {
                 self.push(Kind::Plain, end);
-                self.frame().is_command_start = false;
+                let frame = self.frame();
+                // After the name of `function name {` comes a command.
+                frame.is_command_start = frame.is_function_header;
             }
         }
         Ok(())
