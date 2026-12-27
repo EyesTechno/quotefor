@@ -1,5 +1,6 @@
 //! Which shell a command needs. Many files run it with `sh`, which does not understand everything that bash does.
 
+use super::lexer::tokens;
 use super::token::{Kind, Token};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,7 +68,13 @@ fn is_only_in_bash(piece: &Token) -> bool {
         Kind::AnsiC => true,
         Kind::DoubleQuote => piece.text == "$\"",
         Kind::OpenCommand => piece.text != "$(",
-        Kind::Arithmetic => piece.text.starts_with("((") || piece.text.contains("++") || piece.text.contains("**"),
+        Kind::Arithmetic => {
+            piece.text.starts_with("((") || ["++", "**", "<<<"].iter().any(|operator| piece.text.contains(operator))
+        }
+        Kind::Backticks => {
+            let inside = piece.text.trim_matches('`').replace(r"\`", "`");
+            tokens(&inside).is_ok_and(|pieces| for_command(&pieces) == Shell::Bash)
+        }
         Kind::Variable => BASH_VARIABLES.contains(&&piece.text[1..]),
         Kind::Braces => is_bash_expansion(&piece.text[2..piece.text.len() - 1]),
         Kind::Plain => has_brace_list(piece.text),
@@ -201,6 +208,7 @@ mod tests {
             "read -p Name: name",
             "echo $'a\\tb'",
             "ls !(*.txt)",
+            "echo `cat <<< a`",
         ] {
             assert_eq!(shell(command), Shell::Bash, "{command}");
         }

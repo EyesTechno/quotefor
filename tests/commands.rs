@@ -1,0 +1,131 @@
+//! Runs the program as a person does. On Linux and macOS, it also gives what it writes to the real `sh` and `make`,
+//! and checks that they do the same as with the command alone.
+
+use std::io::Write;
+use std::process::{Command, Output, Stdio};
+
+fn quotefor(steps: &[&str], command: &str) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_quotefor"))
+        .args(steps)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // With a wrong step it ends without reading, and then this cannot be written.
+    let _ = child.stdin.take().unwrap().write_all(command.as_bytes());
+    child.wait_with_output().unwrap()
+}
+
+fn written(steps: &[&str], command: &str) -> String {
+    let output = quotefor(steps, command);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn error(steps: &[&str], command: &str) -> String {
+    let output = quotefor(steps, command);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    String::from_utf8(output.stderr).unwrap()
+}
+
+#[test]
+fn each_file_gets_the_command_in_its_own_way() {
+    let command = "echo \"$HOME\" | grep -c a > /tmp/%a\n";
+    let expected = [
+        ("crontab:0 3 * * *", "0 3 * * * echo \"$HOME\" | grep -c a > /tmp/\\%a\n"),
+        ("makefile", "\techo \"$$HOME\" | grep -c a > /tmp/%a\n"),
+        ("systemd", "ExecStart=sh -c 'echo \"$$HOME\" | grep -c a > /tmp/%%a'\n"),
+        ("dockerfile", "CMD [\"sh\", \"-c\", \"echo \\\"$HOME\\\" | grep -c a > /tmp/%a\"]\n"),
+        ("compose", "command:\n  - sh\n  - -c\n  - |-\n    echo \"$$HOME\" | grep -c a > /tmp/%a\n"),
+        ("kubernetes", "command:\n  - sh\n  - -c\n  - |-\n    echo \"$HOME\" | grep -c a > /tmp/%a\n"),
+        ("package.json", "\"echo \\\"$HOME\\\" | grep -c a > /tmp/%a\"\n"),
+        ("python", "subprocess.run([\"sh\", \"-c\", \"echo \\\"$HOME\\\" | grep -c a > /tmp/%a\"])\n"),
+        ("ssh:web1", "ssh web1 'echo \"$HOME\" | grep -c a > /tmp/%a'\n"),
+        ("sudo", "sudo sh -c 'echo \"$HOME\" | grep -c a > /tmp/%a'\n"),
+    ];
+    for (place, text) in expected {
+        assert_eq!(written(&[place], command), text, "{place}");
+    }
+}
+
+#[test]
+fn a_command_that_needs_no_shell_goes_without_one() {
+    assert_eq!(written(&["dockerfile"], "nginx -g 'daemon off;'"), "CMD [\"nginx\", \"-g\", \"daemon off;\"]\n");
+    assert_eq!(written(&["docker:web"], "nginx -s reload"), "docker exec web nginx -s reload\n");
+}
+
+#[test]
+fn bash_is_called_when_sh_does_not_understand_the_command() {
+    assert_eq!(written(&["makefile"], "[[ -f a ]] && ls"), "\tbash -c '[[ -f a ]] && ls'\n");
+}
+
+#[test]
+fn lines_pasted_from_windows_are_the_same() {
+    assert_eq!(written(&["crontab"], "cd /srv\r\nmake\r\n"), "cd /srv; make\n");
+}
+
+#[test]
+fn what_is_wrong_is_said_and_nothing_is_written() {
+    assert!(error(&["crontab"], "echo 'a").contains("not complete"));
+    assert!(error(&["crontab"], "\n").contains("no command"));
+    assert!(error(&["crontab"], &"a".repeat(2000)).contains("script"));
+    assert!(error(&["ssh"], "ls").contains("ssh:web1"));
+    assert!(error(&["ssh:web1", "crontab"], "ls").contains("first"));
+}
+
+#[cfg(unix)]
+mod with_real_shells {
+    use super::*;
+
+    /// All of them only print, and the same on every computer.
+    const COMMANDS: [&str; 8] = [
+        r#"printf '%s\n' "it's" 'a "b"' \$HOME '$HOME' "100%""#,
+        r#"a='x  y'; printf '%s\n' "$a" "${a%y}" $((1 + 2)) "$(printf '%s' 'in "side"')""#,
+        r#"printf '%s\n' 'a\\b' "a\\b" a\\b '\%' "\%" \%"#,
+        r#"printf '%s\n' `printf '%s' back`; printf '%s\n' '#no' a#b # yes"#,
+        "for a in 1 2; do\n  # each one\n  printf '%s\\n' \"$a\"\ndone\ncase x in\n  x)\n    printf 'x\\n'\n    ;;\nesac",
+        "f() {\n  printf '%s\\n' \"$1\" \\\n    \"$2\"\n}\nif true\nthen\n  f a 'b c'\nelse\n  f d\nfi",
+        "cat <<'END'\nit's 100% \\ $HOME\nEND\nprintf 'after\\n'",
+        "printf '%s\\n' 'two\nlines, 50%' &&\n  printf 'end\\n'",
+    ];
+
+    fn output(program: &str, arguments: &[&str]) -> String {
+        let output = Command::new(program).args(arguments).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    #[test]
+    fn a_shell_inside_others_gets_the_same_command() {
+        for command in COMMANDS {
+            let expected = output("sh", &["-c", command]);
+            assert_eq!(output("sh", &["-c", &written(&["sh", "sh", "bash"], command)]), expected, "{command}");
+        }
+    }
+
+    #[test]
+    fn make_gives_the_same_command_to_the_shell() {
+        let folder = std::env::temp_dir().join(format!("quotefor-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let makefile = folder.join("Makefile");
+        for command in COMMANDS {
+            let expected = output("sh", &["-c", command]);
+            std::fs::write(&makefile, format!("all:\n{}", written(&["makefile", "sh"], command))).unwrap();
+            assert_eq!(output("make", &["-s", "-f", makefile.to_str().unwrap()]), expected, "{command}");
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// What cron does to a line is written here in its two versions: some join `\\` and others do not.
+    #[test]
+    fn every_cron_gives_the_same_command_to_the_shell() {
+        for command in COMMANDS {
+            let line = written(&["crontab"], command);
+            assert!(!line.contains(r"\\"), "{line}");
+            let received = line.replace(r"\%", "%");
+            assert_eq!(output("sh", &["-c", &received]), output("sh", &["-c", command]), "{command}");
+        }
+    }
+}

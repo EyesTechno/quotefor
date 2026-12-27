@@ -1,0 +1,100 @@
+# quotefor
+
+Your command works in the terminal. `quotefor` writes it so that it still works **inside a crontab, a Makefile, `ssh`, YAML** and others, where `%`, `$`, `\` and quotes mean something else.
+
+```console
+$ cat command
+docker logs app | grep -c "$(date +%F)" > /tmp/today
+
+$ quotefor crontab:'0 3 * * *' < command
+0 3 * * * docker logs app | grep -c "$(date +\%F)" > /tmp/today
+
+$ quotefor makefile < command
+	docker logs app | grep -c "$$(date +%F)" > /tmp/today
+
+$ quotefor systemd < command
+ExecStart=sh -c 'docker logs app | grep -c "$$(date +%%F)" > /tmp/today'
+
+$ quotefor ssh:web1 sudo < command
+ssh web1 "sudo sh -c 'docker logs app | grep -c \"\$(date +%F)\" > /tmp/today'"
+```
+
+It only writes text: it never runs the command, opens no files and does not use the network.
+
+## Install
+
+With [Rust](https://rustup.rs) 1.80 or later:
+
+```bash
+cargo install --git https://github.com/EyesTechno/quotefor
+```
+
+## Use
+
+Give it the command in its input, so that you do not have to quote it for `quotefor` too. Without `<` or a pipe, it waits for you to paste the command and press Ctrl-D.
+
+```bash
+quotefor makefile                      # paste, Enter, Ctrl-D
+pbpaste | quotefor compose | pbcopy    # from the clipboard to the clipboard, on macOS
+quotefor crontab ssh:web1 docker:db    # a line of cron that enters web1, and there the container db
+```
+
+| Where | What it writes |
+| --- | --- |
+| `crontab`, `crontab:'0 3 * * *'` | A line, after its schedule |
+| `makefile` | A line of a recipe |
+| `systemd` | `ExecStart=` |
+| `dockerfile` | `CMD [...]` |
+| `compose`, `kubernetes` | `command:` |
+| `package.json` | The text of a script |
+| `python` | `subprocess.run([...])` |
+| `ssh:HOST`, `sudo`, `sudo:USER`, `docker:CONTAINER`, `kubectl:POD`, `sh`, `bash` | The command that carries yours |
+| `'ssh -p 2222 web1'`, `'docker compose exec web sh -c'` | Any other command that takes the text at its end |
+
+They go from the outside to the inside, and a file can only be the first.
+
+- **Several lines:** a crontab and a Makefile accept only one, so `quotefor` joins them: `;` where a command ends, a space after `then`, `|` or `&&`, and no comments. If a quoted text has several lines, or there is a `<<EOF`, the script goes through `printf`, which is right but hard to read.
+- **`sh` or `bash`:** most of these places use `sh`. If the command has something that only bash understands, such as `[[ ]]` or `<( )`, it calls `bash`. With `ssh`, the shell is the one of the user in that machine.
+- **No shell when it is not needed:** `nginx -g 'daemon off;'` is `CMD ["nginx", "-g", "daemon off;"]`.
+- **Variables** such as `$HOME` get their value where the command ends up running, not in your terminal.
+- **If the command is cut**, with a quote that is not closed or a backslash at the end, it says so, writes nothing and ends with 2. The same with a line that is too long for cron.
+
+## How well it works
+
+Checked in December 2026 with commands that people wrote and that were not used to write the program. The programs that really read each file (GNU make, the cron of Debian 12, the code of systemd, Compose and Kubernetes) read the result, and a program in the place of the shell wrote down what it got. None of the commands was run.
+
+| Commands | Result at the first attempt, in each of 13 places |
+| --- | --- |
+| 11,286 of one line, from [NL2Bash](https://github.com/TellinaTool/nl2bash) | 11,272 arrive the same. The other 14 are cut at the end, and it says so |
+| 1,452 scripts of several lines, from the workflows of 34 public repositories | 1,451 arrive the same, and 1 is cut. In a crontab, 104 more are too long, and it says so |
+
+The same 11,286 commands, pasted as they are:
+
+| Pasted in | Do not arrive the same |
+| --- | --- |
+| `ExecStart=sh -c '...'` | 41 % |
+| `ssh web1 '...'` | 24 % |
+| Makefile | 21 % |
+| crontab | 5 % |
+
+The first count gave one command and one script more as changed, but the mistake was in the measure: both already started with `sh -c` or `bash -c`. For 5 of the commands `quotefor` did not see that they need bash; that is corrected. "The same" means the same text or, where the lines or the quotes had to change, the same syntax tree for [mvdan/sh](https://github.com/mvdan/sh).
+
+## What it does not do
+
+- Windows shells: `cmd` and PowerShell have other rules.
+- Remote users whose shell is not like `sh`, such as fish.
+- The cron of BusyBox, in Alpine: there `%` is a normal character, so paste the command as it is.
+- Repair a command that is already quoted for another place, such as `date +\%F` copied from a crontab.
+- Hide secrets: the command is written as it is.
+
+## Development
+
+```bash
+cargo test
+```
+
+`src/shell` reads the command, `src/place` has the rules of each file, and `src/carrier.rs` the commands that carry another one. `measure/` repeats the numbers above, in a container for arm64 Linux with Rust and GCC: `collect.sh` downloads the commands and the programs that read them, `build.sh` builds, and `tools/measure unseen` counts. If a command does not arrive the same, open an issue with it, after taking out private names.
+
+## License
+
+[MIT](LICENSE)

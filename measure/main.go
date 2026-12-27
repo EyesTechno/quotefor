@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 
@@ -139,31 +140,34 @@ func write(steps []string, one Case) *Written {
 
 // compare fails if the program at the end does not get the command that the person wrote.
 func compare(original string, arguments []string) error {
+	expected, notWords := words(original)
+	if notWords == nil && slices.Equal(expected, arguments) {
+		return nil
+	}
 	if len(arguments) == 3 && isShell(arguments[0]) && arguments[1] == "-c" {
 		return compareText(original, arguments[2])
 	}
-	expected, err := words(original)
-	if err != nil {
-		return err
-	}
-	if strings.Join(expected, "\x00") != strings.Join(arguments, "\x00") {
-		return fmt.Errorf("other words: %q", arguments)
-	}
-	return nil
+	return fmt.Errorf("other words: %q", arguments)
 }
 
 func isShell(name string) bool { return name == "sh" || name == "bash" }
 
 func compareText(original, received string) error {
-	if received == original {
+	err := compareMeaning(original, received)
+	if err == nil {
 		return nil
 	}
+	// quotefor can add a shell. It is looked for only now, because the person can have written one too.
 	if text, isPrintf := throughPrintf(received); isPrintf {
-		received = text
+		return compareMeaning(original, text)
 	}
-	if found, err := words(received); err == nil && len(found) == 3 && isShell(found[0]) && found[1] == "-c" {
-		received = found[2]
+	if found, notWords := words(received); notWords == nil && len(found) == 3 && isShell(found[0]) && found[1] == "-c" {
+		return compareText(original, found[2])
 	}
+	return err
+}
+
+func compareMeaning(original, received string) error {
 	if received == original {
 		return nil
 	}
