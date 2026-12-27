@@ -153,7 +153,7 @@ func inOneProcess(program ...string) func([]*Written) {
 		}
 		reader := exec.Command(program[0], program[1:]...)
 		reader.Stdin = strings.NewReader(strings.Join(texts, "\x00"))
-		reader.Env = append(os.Environ(), "PYTHONPATH=tools/wheels", "LC_ALL=C.UTF-8")
+		reader.Env = append(os.Environ(), "PYTHONPATH=tools/wheels", "LC_ALL=C.UTF-8", "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1")
 		reader.Stderr = os.Stderr
 		output, err := reader.Output()
 		check(err)
@@ -170,6 +170,24 @@ func inOneProcess(program ...string) func([]*Written) {
 var readPython = inOneProcess("python3", "-I", "-c", pythonReader)
 var readAnsible = inOneProcess("python3", "ansible_task.py")
 var readJenkinsfile = inOneProcess("tools/jre/bin/java", "-cp", "tools/groovy.jar", "groovy.ui.GroovyMain", "jenkinsfile.groovy")
+
+var parsePowerShell = inOneProcess("tools/powershell/pwsh", "-NoProfile", "-File", "powershell.ps1")
+
+// readPowerShell takes the text that ssh gets. The parser is the same in both versions, but it does not show how the
+// PowerShell of Windows calls a program: the tests of the program do, in Windows.
+func readPowerShell(all []*Written) {
+	parsePowerShell(all)
+	for _, one := range all {
+		if one.Err != nil {
+			continue
+		}
+		if len(one.Arguments) != 3 || one.Arguments[0] != "ssh" {
+			one.Err = errors.New("ssh does not get one text")
+			continue
+		}
+		one.Arguments = []string{"sh", "-c", one.Arguments[2]}
+	}
+}
 
 func readTerraform(text string) ([]string, error) {
 	file, problems := hclsyntax.ParseConfig([]byte(text+"\n"), "main.tf", hcl.InitialPos)

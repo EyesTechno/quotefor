@@ -7,6 +7,7 @@ mod crontab;
 mod jenkinsfile;
 mod kubernetes;
 mod literal;
+mod powershell;
 mod systemd;
 mod terraform;
 mod yaml;
@@ -26,6 +27,7 @@ pub enum Place {
     Terraform,
     PackageJson,
     Python,
+    PowerShell(powershell::Version),
 }
 
 impl Place {
@@ -48,6 +50,8 @@ impl Place {
             "terraform" => Place::Terraform,
             "npm" | "package.json" => Place::PackageJson,
             "python" => Place::Python,
+            "powershell" => Place::PowerShell(powershell::Version::Windows),
+            "pwsh" => Place::PowerShell(powershell::Version::Core),
             _ => return None,
         };
         Some(match detail {
@@ -77,6 +81,7 @@ impl Place {
             Place::Jenkinsfile => jenkinsfile::step(command, for_command(&tokens(command)?)),
             Place::Ansible => ansible::task(command, for_command(&tokens(command)?)),
             Place::Terraform => terraform::command(&for_sh(command, for_command)?),
+            Place::PowerShell(version) => powershell::line(command, *version)?,
         })
     }
 }

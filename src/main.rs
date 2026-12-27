@@ -13,6 +13,10 @@ use route::Route;
 
 const VERSION: &str = concat!("quotefor ", env!("CARGO_PKG_VERSION"), "\n");
 const FAILURE: u8 = 2;
+/// What ends the input in a terminal.
+const END_KEYS: &str = if cfg!(windows) { "Ctrl-Z and Enter" } else { "Ctrl-D" };
+/// Some programs of Windows write it at the start of a text.
+const BYTE_ORDER_MARK: char = '\u{feff}';
 
 fn main() -> ExitCode {
     match run() {
@@ -46,12 +50,12 @@ fn run() -> Result<(), String> {
 /// The command without the empty lines around it, which come from pasting.
 fn read_command() -> Result<String, String> {
     if io::stdin().is_terminal() {
-        eprintln!("Paste the command, press Enter and then Ctrl-D:");
+        eprintln!("Paste the command, press Enter and then {END_KEYS}:");
     }
     let mut text = String::new();
     io::stdin().read_to_string(&mut text).map_err(|error| format!("the command could not be read: {error}"))?;
     let text = text.replace("\r\n", "\n");
-    let command = text.trim_start().trim_end_matches('\n');
+    let command = text.trim_start_matches(BYTE_ORDER_MARK).trim_start().trim_end_matches('\n');
     if command.is_empty() {
         return Err("there is no command in the input".to_string());
     }

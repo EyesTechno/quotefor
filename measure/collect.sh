@@ -48,6 +48,8 @@ curl -sfL https://raw.githubusercontent.com/systemd/systemd-stable/v252.39/src/b
 for package in ansible-core/2.18.6 jinja2/3.1.6 markupsafe/3.0.2 packaging/24.2 pyyaml/6.0.2 resolvelib/1.0.1; do
   download_wheel "$package"
 done
+curl -sfL https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/powershell-7.7.1-linux-arm64.tar.gz \
+  -o tools/powershell.tar.gz
 # The Groovy of Jenkins.
 curl -sfL https://repo1.maven.org/maven2/org/codehaus/groovy/groovy-all/2.4.21/groovy-all-2.4.21.jar -o tools/groovy.jar
 curl -sfL "https://api.adoptium.net/v3/binary/latest/21/ga/linux/aarch64/jre/hotspot/normal/eclipse" -o tools/jre.tar.gz

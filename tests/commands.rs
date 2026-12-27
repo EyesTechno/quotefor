@@ -117,6 +117,47 @@ fn what_is_wrong_is_said_and_nothing_is_written() {
     assert!(error(&["ssh:web1", "crontab"], "ls").contains("first"));
 }
 
+#[test]
+fn powershell_starts_the_program_that_carries_the_command() {
+    let command = "\u{feff}echo \"$HOME\" 'a'\r\n";
+    assert_eq!(written(&["pwsh", "ssh:web1"], command), "ssh web1 'echo \"$HOME\" ''a'''\n");
+    assert_eq!(written(&["powershell", "ssh:web1"], command), "ssh web1 'echo \\\"$HOME\\\" ''a'''\n");
+    assert!(error(&["pwsh"], "ls | wc").contains("ssh:web1"));
+}
+
+/// `quotefor --from TEXT` writes the text in its error, so it shows the argument that PowerShell gives to a program.
+#[cfg(windows)]
+#[test]
+fn both_powershells_give_the_same_argument_to_a_program() {
+    const COMMANDS: [&str; 8] = [
+        r#"echo "a b" 'c d' $HOME `date` "$(ls)""#,
+        r#"printf '%s\n' "a\\" 'b\' "\"c\"" | cat"#,
+        r#"echo"a""#,
+        r#"echo a\"b c"#,
+        r"ls a\ b\\",
+        r"ls\\",
+        "if true; then\n  echo \"two lines\"\nfi",
+        "awk '{ print $1 }' a > b && echo 100% @c , ; #d",
+    ];
+    let folder = std::path::Path::new(env!("CARGO_BIN_EXE_quotefor")).parent().unwrap();
+    let path = format!("{};{}", folder.display(), std::env::var("PATH").unwrap());
+    let script = std::env::temp_dir().join(format!("quotefor-{}.ps1", std::process::id()));
+    for shell in ["powershell", "pwsh"] {
+        for command in COMMANDS {
+            std::fs::write(&script, written(&[shell, "quotefor --from"], command)).unwrap();
+            let arguments = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"];
+            let Ok(output) = Command::new(shell).args(arguments).arg(&script).env("PATH", &path).output() else {
+                // Windows has the first one, and the second is installed apart.
+                assert_eq!(shell, "pwsh");
+                break;
+            };
+            let received = String::from_utf8(output.stderr).unwrap();
+            assert!(received.ends_with(&format!("and not {command}\n")), "{shell}: {command}\n{received}");
+        }
+    }
+    std::fs::remove_file(&script).unwrap();
+}
+
 #[cfg(unix)]
 mod with_real_shells {
     use super::*;

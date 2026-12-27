@@ -22,6 +22,7 @@ A file where the command goes:
   terraform                         command =
   package.json                      The text of a script
   python                            subprocess.run()
+  powershell, pwsh                  A line for the PowerShell of Windows, or for PowerShell 7.3 and later
 
 What carries it to where it runs:
   ssh:HOST   sudo   sudo:USER   docker:CONTAINER   kubectl:POD   sh   bash
