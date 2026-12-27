@@ -14,6 +14,9 @@ A file where the command goes:
   compose, kubernetes               command:
   github                            A step of a workflow, - run:
   gitlab                            A line of script:
+  jenkinsfile                       A step, sh '...'
+  ansible                           ansible.builtin.shell:
+  terraform                         command =
   package.json                      The text of a script
   python                            subprocess.run()
 

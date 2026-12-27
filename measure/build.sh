@@ -4,6 +4,11 @@ set -eu
 for package in tools/*.deb; do
   dpkg-deb -x "$package" tools/root
 done
+for wheel in tools/*.whl; do
+  python3 -I -m zipfile -e "$wheel" tools/wheels
+done
+mkdir -p tools/jre
+tar -xzf tools/jre.tar.gz -C tools/jre --strip-components 1
 gcc -O2 -Wall -o tools/recorder recorder.c
 gcc -O2 -shared -fPIC -o tools/cron_without_root.so cron_without_root.c -ldl
 export PATH="$PWD/tools/go/bin:$PATH" GOFLAGS=-mod=mod GOPROXY=off GOTOOLCHAIN=local

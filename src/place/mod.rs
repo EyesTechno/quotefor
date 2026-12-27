@@ -2,10 +2,13 @@
 
 use crate::shell::{for_command, for_container, quoted, tokens, words_without_shell, Shell, Token};
 
+mod ansible;
 mod crontab;
+mod jenkinsfile;
 mod kubernetes;
 mod literal;
 mod systemd;
+mod terraform;
 mod yaml;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -18,6 +21,9 @@ pub enum Place {
     Kubernetes,
     GitHub,
     GitLab,
+    Jenkinsfile,
+    Ansible,
+    Terraform,
     PackageJson,
     Python,
 }
@@ -37,6 +43,9 @@ impl Place {
             "kubernetes" | "k8s" => Place::Kubernetes,
             "github" => Place::GitHub,
             "gitlab" | ".gitlab-ci.yml" => Place::GitLab,
+            "jenkins" | "jenkinsfile" => Place::Jenkinsfile,
+            "ansible" => Place::Ansible,
+            "terraform" => Place::Terraform,
             "npm" | "package.json" => Place::PackageJson,
             "python" => Place::Python,
             _ => return None,
@@ -65,6 +74,9 @@ impl Place {
             Place::Kubernetes => yaml::command(&escaped(arguments(command, for_container)?, kubernetes::escape)),
             Place::GitHub => github_step(command)?,
             Place::GitLab => format!("- {}", yaml::value(&for_sh(command, for_container)?, "  ")),
+            Place::Jenkinsfile => jenkinsfile::step(command, for_command(&tokens(command)?)),
+            Place::Ansible => ansible::task(command, for_command(&tokens(command)?)),
+            Place::Terraform => terraform::command(&for_sh(command, for_command)?),
         })
     }
 }

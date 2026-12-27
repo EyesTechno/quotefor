@@ -40,6 +40,9 @@ var destinations = []destination{
 	{[]string{"kubernetes"}, eachOne(readKubernetes)},
 	{[]string{"github"}, eachOne(readGitHub)},
 	{[]string{"gitlab"}, eachOne(readGitLab)},
+	{[]string{"jenkinsfile"}, readJenkinsfile},
+	{[]string{"ansible"}, readAnsible},
+	{[]string{"terraform"}, eachOne(readTerraform)},
 	{[]string{"package.json"}, eachOne(readPackageJSON)},
 	{[]string{"python"}, readPython},
 	{[]string{"ssh:web1"}, eachOne(throughSSH)},
@@ -234,6 +237,9 @@ func pasted(cases []Case) {
 		{"systemd", func(text string) string { return "ExecStart=sh -c '" + text + "'" }, eachOne(execStart)},
 		{"github", func(text string) string { return "- run: " + text }, eachOne(readGitHub)},
 		{"gitlab", func(text string) string { return "- " + text }, eachOne(readGitLab)},
+		{"jenkinsfile", func(text string) string { return "sh '" + text + "'" }, readJenkinsfile},
+		{"ansible", func(text string) string { return "shell: " + text }, readAnsible},
+		{"terraform", func(text string) string { return "command = \"" + text + "\"" }, eachOne(readTerraform)},
 		{"ssh:web1", func(text string) string { return "ssh web1 '" + text + "'" }, eachOne(throughSSH)},
 	}
 	for _, way := range ways {
