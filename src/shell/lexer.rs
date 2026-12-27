@@ -157,6 +157,15 @@ impl<'a> Lexer<'a> {
         !self.tokens.last().is_some_and(Token::leaves_word_open)
     }
 
+    /// Just after the `(` of `[[ $a =~ ^(#?b)$ ]]`, which goes on with the word before it.
+    fn is_in_pattern_group(&self) -> bool {
+        let [before @ .., last] = self.tokens.as_slice() else { return false };
+        // A list, `a=(`, can have a comment.
+        let is_after_word = before.last().is_some_and(|token| token.is_part_of_word() && !token.text.ends_with('='));
+        let is_after_match = matches!(before, [.., operator, _] if operator.text == "=~");
+        last.kind == Kind::OpenGroup && (is_after_word || is_after_match)
+    }
+
     fn next_in_double_quotes(&mut self) -> Result<(), String> {
         let rest = self.rest();
         match rest.chars().next() {
@@ -183,7 +192,9 @@ impl<'a> Lexer<'a> {
                 self.push(Kind::Blank, end.unwrap_or(rest.len()));
             }
             Some('\n') => self.newline(),
-            Some('#') if self.is_word_start() => self.push(Kind::Comment, rest.find('\n').unwrap_or(rest.len())),
+            Some('#') if self.is_word_start() && !self.is_in_pattern_group() => {
+                self.push(Kind::Comment, rest.find('\n').unwrap_or(rest.len()))
+            }
             Some('\\') if rest.starts_with("\\\n") => self.push(Kind::Continuation, 2),
             Some('(') => return self.open_group(),
             Some(')') => return self.close_group(),
@@ -453,6 +464,16 @@ mod tests {
     #[test]
     fn a_hash_inside_a_word_is_not_a_comment() {
         assert_eq!(kinds("echo a#b #c"), [Kind::Plain, Kind::Plain, Kind::Comment]);
+    }
+
+    #[test]
+    fn a_hash_in_a_regular_expression_is_not_a_comment() {
+        for text in ["[[ $a =~ ^(#?b)$ ]]", "[[ $a =~ (#b|c) ]]"] {
+            assert!(!kinds(text).contains(&Kind::Comment), "{text}");
+        }
+        for text in ["a=(# b\nc)", "(# b\nls)", "a=$(# b\nls)"] {
+            assert!(kinds(text).contains(&Kind::Comment), "{text}");
+        }
     }
 
     #[test]
