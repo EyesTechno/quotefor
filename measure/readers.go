@@ -13,6 +13,8 @@ import (
 
 	"github.com/compose-spec/compose-go/v2/loader"
 	"github.com/compose-spec/compose-go/v2/types"
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"gopkg.in/yaml.v3"
 	"quotefor/measure/expansion"
 )
@@ -139,18 +141,51 @@ for text in sys.stdin.read().split("\0"):
     print(json.dumps(ast.literal_eval(ast.parse(text).body[0].value.args[0])))
 `
 
-func readPython(all []*Written) {
-	var texts []string
-	for _, one := range all {
-		texts = append(texts, one.Text)
+// inOneProcess gives all the texts to a program that writes, for each one, a line with a list of arguments or null.
+func inOneProcess(program ...string) func([]*Written) {
+	return func(all []*Written) {
+		if len(all) == 0 {
+			return
+		}
+		var texts []string
+		for _, one := range all {
+			texts = append(texts, one.Text)
+		}
+		reader := exec.Command(program[0], program[1:]...)
+		reader.Stdin = strings.NewReader(strings.Join(texts, "\x00"))
+		reader.Env = append(os.Environ(), "PYTHONPATH=tools/wheels", "LC_ALL=C.UTF-8")
+		reader.Stderr = os.Stderr
+		output, err := reader.Output()
+		check(err)
+		for index, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
+			one := all[index]
+			one.Err = json.Unmarshal([]byte(line), &one.Arguments)
+			if one.Err == nil && one.Arguments == nil {
+				one.Err = errors.New("it cannot be read")
+			}
+		}
 	}
-	python := exec.Command("python3", "-I", "-c", pythonReader)
-	python.Stdin = strings.NewReader(strings.Join(texts, "\x00"))
-	output, err := python.Output()
-	check(err)
-	for index, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
-		all[index].Err = json.Unmarshal([]byte(line), &all[index].Arguments)
+}
+
+var readPython = inOneProcess("python3", "-I", "-c", pythonReader)
+var readAnsible = inOneProcess("python3", "ansible_task.py")
+var readJenkinsfile = inOneProcess("tools/jre/bin/java", "-cp", "tools/groovy.jar", "groovy.ui.GroovyMain", "jenkinsfile.groovy")
+
+func readTerraform(text string) ([]string, error) {
+	file, problems := hclsyntax.ParseConfig([]byte(text+"\n"), "main.tf", hcl.InitialPos)
+	if problems.HasErrors() {
+		return nil, problems
 	}
+	attributes, problems := file.Body.JustAttributes()
+	if problems.HasErrors() {
+		return nil, problems
+	}
+	command, problems := attributes["command"].Expr.Value(nil)
+	if problems.HasErrors() {
+		return nil, problems
+	}
+	// A text of several lines always has the end of the last one.
+	return []string{"sh", "-c", strings.TrimSuffix(command.AsString(), "\n")}, nil
 }
 
 func readCompose(text string) ([]string, error) {

@@ -48,6 +48,9 @@ quotefor crontab ssh:web1 docker:db    # a line of cron that enters web1, and th
 | `compose`, `kubernetes` | `command:` |
 | `github` | A step of a workflow of GitHub Actions, `- run:` |
 | `gitlab` | A line of `script:` of GitLab CI |
+| `jenkinsfile` | A step, `sh '...'` |
+| `ansible` | `ansible.builtin.shell:` |
+| `terraform` | `command =` |
 | `package.json` | The text of a script |
 | `python` | `subprocess.run([...])` |
 | `ssh:HOST`, `sudo`, `sudo:USER`, `docker:CONTAINER`, `kubectl:POD`, `sh`, `bash` | The command that carries yours |

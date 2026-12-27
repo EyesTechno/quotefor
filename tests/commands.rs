@@ -42,6 +42,9 @@ fn each_file_gets_the_command_in_its_own_way() {
         ("kubernetes", "command:\n  - sh\n  - -c\n  - |-\n    echo \"$HOME\" | grep -c a > /tmp/%a\n"),
         ("github", "- run: echo \"$HOME\" | grep -c a > /tmp/%a\n"),
         ("gitlab", "- echo \"$HOME\" | grep -c a > /tmp/%a\n"),
+        ("jenkinsfile", "sh 'echo \"$HOME\" | grep -c a > /tmp/%a'\n"),
+        ("ansible", "ansible.builtin.shell:\n  cmd: echo \"$HOME\" | grep -c a > /tmp/%a\n"),
+        ("terraform", "command = <<EOT\necho \"$HOME\" | grep -c a > /tmp/%a\nEOT\n"),
         ("package.json", "\"echo \\\"$HOME\\\" | grep -c a > /tmp/%a\"\n"),
         ("python", "subprocess.run([\"sh\", \"-c\", \"echo \\\"$HOME\\\" | grep -c a > /tmp/%a\"])\n"),
         ("ssh:web1", "ssh web1 'echo \"$HOME\" | grep -c a > /tmp/%a'\n"),
@@ -75,6 +78,14 @@ fn a_colon_does_not_make_a_key_in_a_workflow() {
 fn github_gives_the_text_to_bash_and_gitlab_can_give_it_to_sh() {
     assert_eq!(written(&["github"], "source env && ls"), "- run: source env && ls\n");
     assert_eq!(written(&["gitlab"], "source env && ls"), "- bash -c 'source env && ls'\n");
+}
+
+#[test]
+fn what_other_files_would_replace_stays() {
+    let format = "docker ps --format '{{.Names}}'";
+    assert_eq!(written(&["ansible"], format), format!("ansible.builtin.shell:\n  cmd: !unsafe {format}\n"));
+    assert_eq!(written(&["terraform"], "echo ${HOME}"), "command = \"echo $${HOME}\"\n");
+    assert_eq!(written(&["jenkinsfile"], r"sed s/\./-/ a"), "sh 'sed s/\\\\./-/ a'\n");
 }
 
 #[test]
