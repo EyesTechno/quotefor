@@ -40,6 +40,8 @@ fn each_file_gets_the_command_in_its_own_way() {
         ("dockerfile", "CMD [\"sh\", \"-c\", \"echo \\\"$HOME\\\" | grep -c a > /tmp/%a\"]\n"),
         ("compose", "command:\n  - sh\n  - -c\n  - |-\n    echo \"$$HOME\" | grep -c a > /tmp/%a\n"),
         ("kubernetes", "command:\n  - sh\n  - -c\n  - |-\n    echo \"$HOME\" | grep -c a > /tmp/%a\n"),
+        ("github", "- run: echo \"$HOME\" | grep -c a > /tmp/%a\n"),
+        ("gitlab", "- echo \"$HOME\" | grep -c a > /tmp/%a\n"),
         ("package.json", "\"echo \\\"$HOME\\\" | grep -c a > /tmp/%a\"\n"),
         ("python", "subprocess.run([\"sh\", \"-c\", \"echo \\\"$HOME\\\" | grep -c a > /tmp/%a\"])\n"),
         ("ssh:web1", "ssh web1 'echo \"$HOME\" | grep -c a > /tmp/%a'\n"),
@@ -59,6 +61,20 @@ fn a_command_that_needs_no_shell_goes_without_one() {
 #[test]
 fn bash_is_called_when_sh_does_not_understand_the_command() {
     assert_eq!(written(&["makefile"], "[[ -f a ]] && ls"), "\tbash -c '[[ -f a ]] && ls'\n");
+}
+
+#[test]
+fn a_colon_does_not_make_a_key_in_a_workflow() {
+    let command = "curl -H 'Accept: text/html' example.com";
+    assert_eq!(written(&["github"], command), format!("- run: |-\n    {command}\n"));
+    assert_eq!(written(&["gitlab"], command), format!("- |-\n  {command}\n"));
+    assert!(error(&["github"], "echo '${{ a }}'").contains("GitHub"));
+}
+
+#[test]
+fn github_gives_the_text_to_bash_and_gitlab_can_give_it_to_sh() {
+    assert_eq!(written(&["github"], "source env && ls"), "- run: source env && ls\n");
+    assert_eq!(written(&["gitlab"], "source env && ls"), "- bash -c 'source env && ls'\n");
 }
 
 #[test]

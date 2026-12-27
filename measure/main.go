@@ -38,6 +38,8 @@ var destinations = []destination{
 	{[]string{"dockerfile"}, eachOne(readDockerfile)},
 	{[]string{"compose"}, eachOne(readCompose)},
 	{[]string{"kubernetes"}, eachOne(readKubernetes)},
+	{[]string{"github"}, eachOne(readGitHub)},
+	{[]string{"gitlab"}, eachOne(readGitLab)},
 	{[]string{"package.json"}, eachOne(readPackageJSON)},
 	{[]string{"python"}, readPython},
 	{[]string{"ssh:web1"}, eachOne(throughSSH)},
@@ -230,6 +232,8 @@ func pasted(cases []Case) {
 		{"crontab", func(text string) string { return text }, inBatches(readCrontab)},
 		{"makefile", func(text string) string { return "\t" + text }, eachAlone(readMakefile)},
 		{"systemd", func(text string) string { return "ExecStart=sh -c '" + text + "'" }, eachOne(execStart)},
+		{"github", func(text string) string { return "- run: " + text }, eachOne(readGitHub)},
+		{"gitlab", func(text string) string { return "- " + text }, eachOne(readGitLab)},
 		{"ssh:web1", func(text string) string { return "ssh web1 '" + text + "'" }, eachOne(throughSSH)},
 	}
 	for _, way := range ways {
