@@ -141,6 +141,8 @@ for text in sys.stdin.read().split("\0"):
     print(json.dumps(ast.literal_eval(ast.parse(text).body[0].value.args[0])))
 `
 
+var readerSettings = []string{"PYTHONPATH=tools/wheels", "LC_ALL=C.UTF-8", "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1"}
+
 // inOneProcess gives all the texts to a program that writes, for each one, a line with a list of arguments or null.
 func inOneProcess(program ...string) func([]*Written) {
 	return func(all []*Written) {
@@ -153,7 +155,7 @@ func inOneProcess(program ...string) func([]*Written) {
 		}
 		reader := exec.Command(program[0], program[1:]...)
 		reader.Stdin = strings.NewReader(strings.Join(texts, "\x00"))
-		reader.Env = append(os.Environ(), "PYTHONPATH=tools/wheels", "LC_ALL=C.UTF-8", "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1")
+		reader.Env = append(os.Environ(), readerSettings...)
 		reader.Stderr = os.Stderr
 		output, err := reader.Output()
 		check(err)
@@ -169,7 +171,8 @@ func inOneProcess(program ...string) func([]*Written) {
 
 var readPython = inOneProcess("python3", "-I", "-c", pythonReader)
 var readAnsible = inOneProcess("python3", "ansible_task.py")
-var readJenkinsfile = inOneProcess("tools/jre/bin/java", "-cp", "tools/groovy.jar", "groovy.ui.GroovyMain", "jenkinsfile.groovy")
+var readJenkinsfile = inOneProcess(
+	"tools/jre/bin/java", "-cp", "tools/groovy.jar", "groovy.ui.GroovyMain", "jenkinsfile.groovy")
 
 var parsePowerShell = inOneProcess("tools/powershell/pwsh", "-NoProfile", "-File", "powershell.ps1")
 
@@ -220,11 +223,17 @@ func readCompose(text string) ([]string, error) {
 	return project.Services["a"].Command, nil
 }
 
+// A command that is pasted as it is can end the list before it starts, as `--- a` does.
+var errNotOne = errors.New("the list does not have one command")
+
 // GitHub and GitLab read YAML with other libraries, which are not for Go. This one follows the same rules.
 func readGitHub(text string) ([]string, error) {
 	var steps []struct{ Run string }
 	if err := yaml.Unmarshal([]byte(text), &steps); err != nil {
 		return nil, err
+	}
+	if len(steps) != 1 {
+		return nil, errNotOne
 	}
 	return []string{"bash", "-c", steps[0].Run}, nil
 }
@@ -233,6 +242,9 @@ func readGitLab(text string) ([]string, error) {
 	var lines []string
 	if err := yaml.Unmarshal([]byte(text), &lines); err != nil {
 		return nil, err
+	}
+	if len(lines) != 1 {
+		return nil, errNotOne
 	}
 	return []string{"sh", "-c", lines[0]}, nil
 }

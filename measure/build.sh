@@ -16,4 +16,5 @@ gcc -O2 -shared -fPIC -o tools/cron_without_root.so cron_without_root.c -ldl
 export PATH="$PWD/tools/go/bin:$PATH" GOFLAGS=-mod=mod GOPROXY=off GOTOOLCHAIN=local
 export CGO_LDFLAGS_ALLOW='.*'
 libraries=$PWD/tools/root/usr/lib/aarch64-linux-gnu
-CGO_LDFLAGS="-Wl,--allow-shlib-undefined -Wl,--disable-new-dtags -Wl,-rpath,$libraries/systemd -Wl,-rpath,$libraries" go build -o tools/measure .
+folders="-Wl,-rpath,$libraries/systemd -Wl,-rpath,$libraries"
+CGO_LDFLAGS="-Wl,--allow-shlib-undefined -Wl,--disable-new-dtags $folders" go build -o tools/measure .

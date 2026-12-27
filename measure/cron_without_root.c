@@ -15,7 +15,9 @@
 
 static const char *moved(const char *path, char *buffer, size_t size) {
     const char *root = getenv("CRON_ROOT");
-    if (root && (strncmp(path, "/etc/cron", 9) == 0 || strncmp(path, "/var/", 5) == 0 || strncmp(path, "/run/", 5) == 0)) {
+    int is_table = strncmp(path, "/etc/cron", 9) == 0;
+    int is_state = strncmp(path, "/var/", 5) == 0 || strncmp(path, "/run/", 5) == 0;
+    if (root && (is_table || is_state)) {
         snprintf(buffer, size, "%s%s", root, path);
         return buffer;
     }

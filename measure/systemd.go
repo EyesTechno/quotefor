@@ -9,7 +9,8 @@ package main
 enum { EXTRACT_CUNESCAPE = 1 << 1, EXTRACT_UNQUOTE = 1 << 5 };
 typedef struct Specifier { char specifier; void *lookup; const void *data; } Specifier;
 int extract_first_word(const char **text, char **word, const char *separators, int flags);
-int specifier_printf(const char *text, size_t max, const Specifier table[], const char *root, const void *data, char **result);
+int specifier_printf(const char *text, size_t max, const Specifier table[], const char *root, const void *data,
+    char **result);
 char **replace_env_argv(char **arguments, char **environment);
 
 static int next_word(const char **text, char **word) {
