@@ -167,6 +167,23 @@ func readCompose(text string) ([]string, error) {
 	return project.Services["a"].Command, nil
 }
 
+// GitHub and GitLab read YAML with other libraries, which are not for Go. This one follows the same rules.
+func readGitHub(text string) ([]string, error) {
+	var steps []struct{ Run string }
+	if err := yaml.Unmarshal([]byte(text), &steps); err != nil {
+		return nil, err
+	}
+	return []string{"bash", "-c", steps[0].Run}, nil
+}
+
+func readGitLab(text string) ([]string, error) {
+	var lines []string
+	if err := yaml.Unmarshal([]byte(text), &lines); err != nil {
+		return nil, err
+	}
+	return []string{"sh", "-c", lines[0]}, nil
+}
+
 // readKubernetes takes the container to have every variable that it could have, all with the same wrong value.
 func readKubernetes(text string) ([]string, error) {
 	var container struct{ Command []string }

@@ -6,6 +6,7 @@ mod crontab;
 mod kubernetes;
 mod literal;
 mod systemd;
+mod yaml;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Place {
@@ -15,6 +16,8 @@ pub enum Place {
     Dockerfile,
     Compose,
     Kubernetes,
+    GitHub,
+    GitLab,
     PackageJson,
     Python,
 }
@@ -32,6 +35,8 @@ impl Place {
             "dockerfile" => Place::Dockerfile,
             "compose" | "compose.yaml" | "docker-compose.yml" => Place::Compose,
             "kubernetes" | "k8s" => Place::Kubernetes,
+            "github" => Place::GitHub,
+            "gitlab" | ".gitlab-ci.yml" => Place::GitLab,
             "npm" | "package.json" => Place::PackageJson,
             "python" => Place::Python,
             _ => return None,
@@ -50,23 +55,31 @@ impl Place {
     /// The text to paste in the file.
     pub fn write(&self, command: &str) -> Result<String, String> {
         Ok(match self {
-            Place::Crontab { schedule } => crontab::line(schedule.as_deref(), &for_sh(command)?)?,
-            Place::Makefile => format!("\t{}", double_dollars(&for_sh(command)?)),
-            Place::PackageJson => literal::json(&for_sh(command)?),
+            Place::Crontab { schedule } => crontab::line(schedule.as_deref(), &for_sh(command, for_command)?)?,
+            Place::Makefile => format!("\t{}", double_dollars(&for_sh(command, for_command)?)),
+            Place::PackageJson => literal::json(&for_sh(command, for_command)?),
             Place::Systemd => systemd::exec_start(&arguments(command, for_command)?),
             Place::Python => format!("subprocess.run({})", literal::json_list(&arguments(command, for_command)?)),
             Place::Dockerfile => format!("CMD {}", literal::json_list(&arguments(command, for_container)?)),
-            Place::Compose => literal::yaml_command(&escaped(arguments(command, for_container)?, double_dollars)),
-            Place::Kubernetes => {
-                literal::yaml_command(&escaped(arguments(command, for_container)?, kubernetes::escape))
-            }
+            Place::Compose => yaml::command(&escaped(arguments(command, for_container)?, double_dollars)),
+            Place::Kubernetes => yaml::command(&escaped(arguments(command, for_container)?, kubernetes::escape)),
+            Place::GitHub => github_step(command)?,
+            Place::GitLab => format!("- {}", yaml::value(&for_sh(command, for_container)?, "  ")),
         })
     }
 }
 
+/// GitHub gives the text to bash, which does not need to be called.
+fn github_step(command: &str) -> Result<String, String> {
+    if command.contains("${{") {
+        return Err("GitHub would replace the ${{ of this command: put it in a script".to_string());
+    }
+    Ok(format!("- run: {}", yaml::value(command, "    ")))
+}
+
 /// These files give their text to `sh`, so a command for bash has to call it.
-fn for_sh(command: &str) -> Result<String, String> {
-    let shell = for_command(&tokens(command)?);
+fn for_sh(command: &str, choose_shell: fn(&[Token]) -> Shell) -> Result<String, String> {
+    let shell = choose_shell(&tokens(command)?);
     Ok(match shell {
         Shell::Sh => command.to_string(),
         Shell::Bash => format!("{} -c {}", shell.name(), quoted(command)),
