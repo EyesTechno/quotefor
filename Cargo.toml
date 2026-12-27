@@ -8,6 +8,8 @@ license = "MIT"
 repository = "https://github.com/EyesTechno/quotefor"
 keywords = ["cli", "shell", "quoting", "escape", "crontab"]
 categories = ["command-line-utilities", "development-tools"]
+# The checks and the measure are for the repository, and not for who installs the program.
+exclude = [".github", "measure"]
 
 [profile.release]
 lto = true

@@ -23,6 +23,18 @@ jobs:
           persist-credentials: false
       - run: cargo test --locked
 
+  oldest-rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find the version that Cargo.toml promises
+        run: sed -n 's/^rust-version = "\(.*\)"$/RUSTUP_TOOLCHAIN=\1/p' Cargo.toml | tee -a "$GITHUB_ENV" | grep .
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: cargo test --locked
+
   style:
     runs-on: ubuntu-latest
     timeout-minutes: 10
