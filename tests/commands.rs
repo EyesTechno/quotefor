@@ -179,7 +179,8 @@ mod with_real_shells {
         r#"a='x  y'; printf '%s\n' "$a" "${a%y}" $((1 + 2)) "$(printf '%s' 'in "side"')""#,
         r#"printf '%s\n' 'a\\b' "a\\b" a\\b '\%' "\%" \%"#,
         r#"printf '%s\n' `printf '%s' back`; printf '%s\n' '#no' a#b # yes"#,
-        "for a in 1 2; do\n  # each one\n  printf '%s\\n' \"$a\"\ndone\ncase x in\n  x)\n    printf 'x\\n'\n    ;;\nesac",
+        "for a in 1 2; do\n  # each one\n  printf '%s\\n' \"$a\"\ndone\n\
+         case x in\n  x)\n    printf 'x\\n'\n    ;;\nesac",
         "f() {\n  printf '%s\\n' \"$1\" \\\n    \"$2\"\n}\nif true\nthen\n  f a 'b c'\nelse\n  f d\nfi",
         "cat <<'END'\nit's 100% \\ $HOME\nEND\nprintf 'after\\n'",
         "printf '%s\\n' 'two\nlines, 50%' &&\n  printf 'end\\n'",

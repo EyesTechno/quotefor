@@ -34,11 +34,15 @@ func measureOrigins(cases []Case, report *strings.Builder) {
 			continue
 		}
 		right, refused := roundTrip(from, cases, report)
-		fmt.Printf("  from %-10s written by quotefor  right %5d  refused %4d  of %5d\n", from.name, right, refused, len(cases))
+		printOrigin(from.name, "quotefor", right, refused, len(cases))
 		lines := pastedLines(from, cases)
 		right, refused = readLines(from, lines, report)
-		fmt.Printf("  from %-10s written by a person  right %5d  refused %4d  of %5d\n", from.name, right, refused, len(lines))
+		printOrigin(from.name, "a person", right, refused, len(lines))
 	}
+}
+
+func printOrigin(name, writer string, right, refused, all int) {
+	fmt.Printf("  from %-10s written by %s  right %5d  refused %4d  of %5d\n", name, writer, right, refused, all)
 }
 
 // pastedLines are the ones of someone who does not know the rules of the file.
@@ -64,7 +68,8 @@ func readLines(from origin, lines []*Written, report *strings.Builder) (int, int
 		case one.Err == nil && isSame(found.Text, one.Arguments):
 			right++
 		default:
-			fmt.Fprintf(report, "FROM WRONG %s %s: %v\n%s\n%s\n%q\n", from.name, one.Case.Name, one.Err, one.Text, found.Text, one.Arguments)
+			fmt.Fprintf(report, "FROM WRONG %s %s: %v\n", from.name, one.Case.Name, one.Err)
+			fmt.Fprintf(report, "%s\n%s\n%q\n", one.Text, found.Text, one.Arguments)
 		}
 	}
 	return right, refused
