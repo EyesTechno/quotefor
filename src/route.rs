@@ -2,7 +2,7 @@
 
 use crate::carrier::Carrier;
 use crate::place::Place;
-use crate::shell::{one_line, tokens};
+use crate::shell::{for_container, one_line, tokens, Shell};
 
 #[derive(Debug, PartialEq)]
 pub struct Route {
@@ -48,6 +48,12 @@ impl Route {
             Some(place) => place.write(&written),
             None => Ok(written),
         }
+    }
+
+    /// The innermost carrier is the one that gives the command to its shell.
+    pub fn gives_bash_to_sh(&self, command: &str) -> Result<bool, String> {
+        let is_for_sh = self.carriers.last().is_some_and(Carrier::is_sh);
+        Ok(is_for_sh && for_container(&tokens(command)?) == Shell::Bash)
     }
 }
 

@@ -60,7 +60,7 @@ quotefor crontab ssh:web1 docker:db    # a line of cron that enters web1, and th
 They go from the outside to the inside, and a file can only be the first.
 
 - **Several lines:** a crontab and a Makefile accept only one, so `quotefor` joins them: `;` where a command ends, a space after `then`, `|` or `&&`, and no comments. If a quoted text has several lines, or there is a `<<EOF`, the script goes through `printf`, which is right but hard to read.
-- **`sh` or `bash`:** most of these places use `sh`. If the command has something that only bash understands, such as `[[ ]]` or `<( )`, it calls `bash`. Also if `sh` would take it and do another thing without saying it, as with `$UID`, `$(< file)` or, outside a container, `$HOSTNAME`. With `ssh`, the shell is the one of the user in that machine.
+- **`sh` or `bash`:** most of these places use `sh`. If the command has something that only bash understands, such as `[[ ]]` or `<( )`, it calls `bash`. Also if `sh` would take it and do another thing without saying it, as with `$UID`, `$(< file)` or, outside a container, `$HOSTNAME`. If you ask for `sh` yourself, it says that the command needs bash. With `ssh`, the shell is the one of the user in that machine, so if it can be `sh` or `dash`, add `bash`: `quotefor ssh:web1 bash`.
 - **No shell when it is not needed:** `nginx -g 'daemon off;'` is `CMD ["nginx", "-g", "daemon off;"]`.
 - **Variables** such as `$HOME` get their value where the command ends up running, not in your terminal.
 - **PowerShell:** `powershell` is the 5.1 that comes with Windows, which loses the double quotes if they have no `\`, and `pwsh` is 7.3 or later, which does not. There `<` does not work, so use `Get-Clipboard | quotefor powershell ssh:web1`.

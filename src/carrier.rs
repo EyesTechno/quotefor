@@ -38,6 +38,13 @@ impl Carrier {
         Ok(Carrier::Text(command.trim().to_string()))
     }
 
+    /// Whether the person says that the shell is `sh`, as in `docker compose exec web sh -c`.
+    pub fn is_sh(&self) -> bool {
+        let Carrier::Text(start) = self else { return false };
+        let words: Vec<&str> = start.split_whitespace().collect();
+        matches!(words.as_slice(), [.., "sh" | "/bin/sh", "-c"])
+    }
+
     pub fn carry(&self, command: &str) -> Result<String, String> {
         let (program, shell) = match self {
             Carrier::Text(start) => return Ok(format!("{start} {}", quoted(command))),
@@ -78,6 +85,14 @@ mod tests {
     #[test]
     fn ssh_always_gives_the_text_to_a_shell() {
         assert_eq!(carried("ssh", Some("me@web1"), "ls 'a b'"), r#"ssh me@web1 "ls 'a b'""#);
+    }
+
+    #[test]
+    fn the_person_can_say_that_the_shell_is_sh() {
+        assert!(Carrier::named("sh", None).unwrap().unwrap().is_sh());
+        assert!(Carrier::written_by_hand("docker compose exec web sh -c").unwrap().is_sh());
+        assert!(!Carrier::written_by_hand("docker compose exec web bash -c").unwrap().is_sh());
+        assert!(!Carrier::named("ssh", Some("web1")).unwrap().unwrap().is_sh());
     }
 
     #[test]

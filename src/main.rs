@@ -13,6 +13,7 @@ use route::Route;
 
 const VERSION: &str = concat!("quotefor ", env!("CARGO_PKG_VERSION"), "\n");
 const FAILURE: u8 = 2;
+const SH_NOTE: &str = "the command has something that sh does not do as bash does: use bash if it is there";
 /// What ends the input in a terminal.
 const END_KEYS: &str = if cfg!(windows) { "Ctrl-Z and Enter" } else { "Ctrl-D" };
 /// Some programs of Windows write it at the start of a text.
@@ -44,7 +45,11 @@ fn run() -> Result<(), String> {
         }
         command = found.command;
     }
-    print(&format!("{}\n", route.write(&command)?))
+    let written = route.write(&command)?;
+    if route.gives_bash_to_sh(&command)? {
+        eprintln!("quotefor: {SH_NOTE}");
+    }
+    print(&format!("{written}\n"))
 }
 
 /// The command without the empty lines around it, which come from pasting.
