@@ -129,6 +129,7 @@ The first count gave one command and one script more as changed, but the mistake
 - Remote users whose shell is not like `sh`, such as fish.
 - The cron of BusyBox, in Alpine: there `%` is a normal character, so paste the command as it is.
 - Choose how `echo 'a\nb'` is written: the `sh` of Debian makes a line break of the `\n`, and `bash` does not. With `printf 'a\nb\n'` it is the same everywhere.
+- See everything that only bash does. `ls [^a]*`, `~+`, `$SHLVL`, `exit -1` and `printf "%'d"` go to `sh` without a warning, and there they can fail or do another thing. Add `bash` for them: `quotefor crontab bash`.
 - Hide secrets: the command is written as it is.
 
 ## Development

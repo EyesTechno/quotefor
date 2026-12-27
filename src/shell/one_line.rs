@@ -108,6 +108,8 @@ mod tests {
     fn blocks_keep_their_shape() {
         check("if true\nthen\n  ls\nelse\n  pwd\nfi", "if true; then ls; else pwd; fi");
         check("for a in b c; do\n  ls $a\ndone", "for a in b c; do ls $a; done");
+        check("for a\n\n  in b c\ndo\n  ls $a\ndone", "for a in b c; do ls $a; done");
+        check("for a\ndo\n  ls $a\ndone", "for a; do ls $a; done");
         check("(\n  ls\n)", "(ls)");
         check("a=$(\n  ls\n)", "a=$(ls)");
         check("f() {\n  ls\n}\nf", "f() { ls; }; f");

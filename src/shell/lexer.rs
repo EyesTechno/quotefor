@@ -326,7 +326,7 @@ impl<'a> Lexer<'a> {
     }
 
     fn newline(&mut self) {
-        let is_soft = self.frame().newline_only_separates_words();
+        let is_soft = self.frame().newline_only_separates_words() || self.is_between_for_and_in();
         self.push(if is_soft { Kind::SoftNewline } else { Kind::Newline }, 1);
         if !is_soft {
             self.frame().is_command_start = true;
@@ -335,6 +335,15 @@ impl<'a> Lexer<'a> {
             let length = here_document_length(self.rest(), &document);
             self.push(Kind::HereDocument, length);
         }
+    }
+
+    /// After the name of `for name`, when the next line starts with `in`.
+    fn is_between_for_and_in(&self) -> bool {
+        let is_visible = |token: &&Token| !matches!(token.kind, Kind::Blank | Kind::Continuation | Kind::SoftNewline);
+        let mut last_ones = self.tokens.iter().rev().filter(is_visible);
+        let is_name = last_ones.next().is_some_and(|token| token.kind == Kind::Plain);
+        let is_after_for = last_ones.next().is_some_and(|token| token.is_keyword(&["for", "select"]));
+        is_name && is_after_for && self.rest().split_whitespace().next() == Some("in")
     }
 
     fn open_group(&mut self) -> Result<(), String> {

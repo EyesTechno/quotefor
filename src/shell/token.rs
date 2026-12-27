@@ -5,7 +5,7 @@ pub enum Kind {
     Blank,
     /// Ends a command.
     Newline,
-    /// Only separates words, as in `list=(` or after `case $x`.
+    /// Only separates words, as in `list=(`, after `case $x` or before the `in` of a `for`.
     SoftNewline,
     /// A backslash at the end of a line, which joins it with the next one.
     Continuation,
