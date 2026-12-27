@@ -1,0 +1,12 @@
+#!/bin/sh
+# Builds what measures, after collect.sh. It does not need the network.
+set -eu
+for package in tools/*.deb; do
+  dpkg-deb -x "$package" tools/root
+done
+gcc -O2 -Wall -o tools/recorder recorder.c
+gcc -O2 -shared -fPIC -o tools/cron_without_root.so cron_without_root.c -ldl
+export PATH="$PWD/tools/go/bin:$PATH" GOFLAGS=-mod=mod GOPROXY=off GOTOOLCHAIN=local
+export CGO_LDFLAGS_ALLOW='.*'
+libraries=$PWD/tools/root/usr/lib/aarch64-linux-gnu
+CGO_LDFLAGS="-Wl,--allow-shlib-undefined -Wl,--disable-new-dtags -Wl,-rpath,$libraries/systemd -Wl,-rpath,$libraries" go build -o tools/measure .
