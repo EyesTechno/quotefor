@@ -64,6 +64,23 @@ They go from the outside to the inside, and a file can only be the first.
 - **Variables** such as `$HOME` get their value where the command ends up running, not in your terminal.
 - **If the command is cut**, with a quote that is not closed or a backslash at the end, it says so, writes nothing and ends with 2. The same with a line that is too long for cron.
 
+## From a file to the terminal
+
+With `--from`, the input is a line of a crontab, a Makefile or a systemd unit, and `quotefor` writes the command that its shell gets, to try it in a terminal. With a place after it, the line goes from one file to the other:
+
+```console
+$ cat line
+0 3 * * * tar -czf "/backup/$(date +\%F).tgz" /srv
+
+$ quotefor --from crontab < line
+tar -czf "/backup/$(date +%F).tgz" /srv
+
+$ quotefor --from crontab systemd < line
+ExecStart=sh -c 'tar -czf "/backup/$$(date +%%F).tgz" /srv'
+```
+
+It also says why a line does not work, such as a `%` that cuts the command in a crontab, or a `\d` that systemd does not accept. If the line has something that only its file knows, such as `$(CC)` in a Makefile or `%h` in a unit, it says what to replace and ends with 2. The user in the lines of `/etc/crontab` stays as the first word.
+
 ## How well it works
 
 Checked in December 2026 with commands that people wrote and that were not used to write the program. The programs that really read each file (GNU make, the cron of Debian 12, the code of systemd, Compose and Kubernetes) read the result, and a program in the place of the shell wrote down what it got. None of the commands was run.
@@ -82,6 +99,8 @@ The same 11,286 commands, pasted as they are:
 | Makefile | 21 % |
 | crontab | 5 % |
 
+With `--from`, the lines of the first table come back the same, and the ones of the second are read as GNU make, cron and systemd read them, or refused with the reason. For systemd, this is after correcting 1,724 of the 11,286, which at the first attempt were read in another way: it did not know that systemd takes `$HOME/bin` or `${a%.txt}` for a name, and refuses `\;` inside quotes.
+
 The first count gave one command and one script more as changed, but the mistake was in the measure: both already started with `sh -c` or `bash -c`. For 5 of the commands `quotefor` did not see that they need bash; that is corrected. "The same" means the same text or, where the lines or the quotes had to change, the same syntax tree for [mvdan/sh](https://github.com/mvdan/sh).
 
 ## What it does not do
@@ -89,7 +108,6 @@ The first count gave one command and one script more as changed, but the mistake
 - Windows shells: `cmd` and PowerShell have other rules.
 - Remote users whose shell is not like `sh`, such as fish.
 - The cron of BusyBox, in Alpine: there `%` is a normal character, so paste the command as it is.
-- Repair a command that is already quoted for another place, such as `date +\%F` copied from a crontab.
 - Hide secrets: the command is written as it is.
 
 ## Development
@@ -98,7 +116,7 @@ The first count gave one command and one script more as changed, but the mistake
 cargo test
 ```
 
-`src/shell` reads the command, `src/place` has the rules of each file, and `src/carrier.rs` the commands that carry another one. `measure/` repeats the numbers above, in a container for arm64 Linux with Rust and GCC: `collect.sh` downloads the commands and the programs that read them, `build.sh` builds, and `tools/measure unseen` counts. If a command does not arrive the same, open an issue with it, after taking out private names.
+`src/shell` reads the command, `src/place` has the rules to write each file, `src/origin` the ones to read it, and `src/carrier.rs` the commands that carry another one. `measure/` repeats the numbers above, in a container for arm64 Linux with Rust and GCC: `collect.sh` downloads the commands and the programs that read them, `build.sh` builds, and `tools/measure unseen` counts. If a command does not arrive the same, open an issue with it, after taking out private names.
 
 ## License
 

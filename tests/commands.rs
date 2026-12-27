@@ -89,6 +89,21 @@ fn what_other_files_would_replace_stays() {
 }
 
 #[test]
+fn a_line_of_a_file_goes_to_the_terminal_or_to_another_file() {
+    let line = "0 3 * * * echo \"$(date +\\%F)\" > /tmp/a\n";
+    assert_eq!(written(&["--from", "crontab"], line), "echo \"$(date +%F)\" > /tmp/a\n");
+    let unit = "ExecStart=sh -c 'echo \"$$(date +%%F)\" > /tmp/a'\n";
+    assert_eq!(written(&["--from", "crontab", "systemd"], line), unit);
+    assert_eq!(written(&["--from=systemd", "make"], unit), "\techo \"$$(date +%F)\" > /tmp/a\n");
+}
+
+#[test]
+fn a_line_that_its_file_would_cut_is_explained() {
+    assert!(error(&["--from", "crontab"], "@daily echo \"$(date +%F)\"").contains("\\%"));
+    assert!(error(&["--from", "makefile"], "\t$(CC) a.c").contains("$(CC)"));
+}
+
+#[test]
 fn lines_pasted_from_windows_are_the_same() {
     assert_eq!(written(&["crontab"], "cd /srv\r\nmake\r\n"), "cd /srv; make\n");
 }

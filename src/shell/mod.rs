@@ -12,6 +12,6 @@ mod words;
 pub use dialect::{for_command, for_container, Shell};
 pub use lexer::tokens;
 pub use one_line::{one_line, through_printf};
-pub use quote::quoted;
+pub use quote::{quoted, word};
 pub use token::{Kind, Token};
 pub use words::words_without_shell;
