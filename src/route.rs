@@ -21,7 +21,7 @@ impl Route {
             };
             if let Some(place) = Place::named(name, detail) {
                 if index > 0 {
-                    return Err(format!("{name} is a file, so it can only be the first"));
+                    return Err(format!("{name} is where the command is written, so it can only be the first"));
                 }
                 route.place = Some(place?);
             } else if let Some(carrier) = Carrier::named(name, detail) {

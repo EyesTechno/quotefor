@@ -31,7 +31,7 @@ cargo install --git https://github.com/EyesTechno/quotefor
 
 ## Use
 
-Give it the command in its input, so that you do not have to quote it for `quotefor` too. Without `<` or a pipe, it waits for you to paste the command and press Ctrl-D.
+Give it the command in its input, so that you do not have to quote it for `quotefor` too. Without `<` or a pipe, it waits for you to paste the command and press Ctrl-D (in Windows, Ctrl-Z and Enter).
 
 ```bash
 quotefor makefile                      # paste, Enter, Ctrl-D
@@ -53,6 +53,7 @@ quotefor crontab ssh:web1 docker:db    # a line of cron that enters web1, and th
 | `terraform` | `command =` |
 | `package.json` | The text of a script |
 | `python` | `subprocess.run([...])` |
+| `powershell`, `pwsh` | A line to write in PowerShell, with what carries your command: `quotefor powershell ssh:web1` |
 | `ssh:HOST`, `sudo`, `sudo:USER`, `docker:CONTAINER`, `kubectl:POD`, `sh`, `bash` | The command that carries yours |
 | `'ssh -p 2222 web1'`, `'docker compose exec web sh -c'` | Any other command that takes the text at its end |
 
@@ -62,6 +63,7 @@ They go from the outside to the inside, and a file can only be the first.
 - **`sh` or `bash`:** most of these places use `sh`. If the command has something that only bash understands, such as `[[ ]]` or `<( )`, it calls `bash`. Also if `sh` would take it and do another thing without saying it, as with `$UID`, `$(< file)` or, outside a container, `$HOSTNAME`. With `ssh`, the shell is the one of the user in that machine.
 - **No shell when it is not needed:** `nginx -g 'daemon off;'` is `CMD ["nginx", "-g", "daemon off;"]`.
 - **Variables** such as `$HOME` get their value where the command ends up running, not in your terminal.
+- **PowerShell:** `powershell` is the 5.1 that comes with Windows, which loses the double quotes if they have no `\`, and `pwsh` is 7.3 or later, which does not. There `<` does not work, so use `Get-Clipboard | quotefor powershell ssh:web1`.
 - **If the command is cut**, with a quote that is not closed or a backslash at the end, it says so, writes nothing and ends with 2. The same with a line that is too long for cron.
 
 ## From a file to the terminal
@@ -83,29 +85,34 @@ It also says why a line does not work, such as a `%` that cuts the command in a 
 
 ## How well it works
 
-Checked in December 2026 with commands that people wrote and that were not used to write the program. The programs that really read each file (GNU make, the cron of Debian 12, the code of systemd, Compose and Kubernetes) read the result, and a program in the place of the shell wrote down what it got. None of the commands was run.
+Checked in December 2026 with commands that people wrote and that were not used to write the program. The programs that really read each file (GNU make, the cron of Debian 12, the code of systemd, Compose, Kubernetes, Ansible and Terraform, the Groovy of Jenkins and the parser of PowerShell) read the result, and a program in the place of the shell wrote down what it got. None of the commands was run.
 
-| Commands | Result at the first attempt, in each of 13 places |
+| Commands | Result at the first attempt, in each of 19 places |
 | --- | --- |
 | 11,286 of one line, from [NL2Bash](https://github.com/TellinaTool/nl2bash) | 11,272 arrive the same. The other 14 are cut at the end, and it says so |
-| 1,452 scripts of several lines, from the workflows of 34 public repositories | 1,451 arrive the same, and 1 is cut. In a crontab, 104 more are too long, and it says so |
+| 1,464 scripts of several lines, from the workflows of 34 public repositories | 1,463 arrive the same, and 1 is cut. In a crontab, 104 more are too long, and it says so |
 
 The same 11,286 commands, pasted as they are:
 
 | Pasted in | Do not arrive the same |
 | --- | --- |
+| Terraform, `command = "..."` | 44 % |
+| Jenkinsfile, `sh '...'` | 41 % |
 | `ExecStart=sh -c '...'` | 41 % |
+| `ssh web1 '...'` in PowerShell | 28 % |
 | `ssh web1 '...'` | 24 % |
 | Makefile | 21 % |
 | crontab | 5 % |
+| Ansible, `shell: ...` | 2 % |
+| GitHub Actions and GitLab CI | 2 % |
 
-With `--from`, the lines of the first table come back the same, and the ones of the second are read as GNU make, cron and systemd read them, or refused with the reason. For systemd, this is after correcting 1,724 of the 11,286, which at the first attempt were read in another way: it did not know that systemd takes `$HOME/bin` or `${a%.txt}` for a name, and refuses `\;` inside quotes.
+With `--from`, the lines of the first table come back the same, and the ones of the second are read as GNU make, cron and systemd read them, or refused with the reason (the measure cannot compare one of them). For systemd, this is after correcting 1,724 of the 11,286, which at the first attempt were read in another way: it did not know that systemd takes `$HOME/bin` or `${a%.txt}` for a name, and refuses `\;` inside quotes.
 
-The first count gave one command and one script more as changed, but the mistake was in the measure: both already started with `sh -c` or `bash -c`. For 5 of the commands `quotefor` did not see that they need bash; that is corrected. "The same" means the same text or, where the lines or the quotes had to change, the same syntax tree for [mvdan/sh](https://github.com/mvdan/sh).
+The first count gave one command and one script more as changed, but the mistake was in the measure: both already started with `sh -c` or `bash -c`. The first count of Ansible was also wrong, because the measure did not start it well. PowerShell 5.1 is not in these numbers: the tests check it in Windows, with eight commands. For 5 of the commands `quotefor` did not see that they need bash; that is corrected. "The same" means the same text or, where the lines or the quotes had to change, the same syntax tree for [mvdan/sh](https://github.com/mvdan/sh).
 
 ## What it does not do
 
-- Windows shells: `cmd` and PowerShell have other rules.
+- `cmd` of Windows, and commands written in the language of PowerShell: yours is always for `sh` or `bash`.
 - Remote users whose shell is not like `sh`, such as fish.
 - The cron of BusyBox, in Alpine: there `%` is a normal character, so paste the command as it is.
 - Hide secrets: the command is written as it is.

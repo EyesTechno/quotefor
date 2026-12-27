@@ -45,6 +45,7 @@ var destinations = []destination{
 	{[]string{"terraform"}, eachOne(readTerraform)},
 	{[]string{"package.json"}, eachOne(readPackageJSON)},
 	{[]string{"python"}, readPython},
+	{[]string{"pwsh", "ssh:web1"}, readPowerShell},
 	{[]string{"ssh:web1"}, eachOne(throughSSH)},
 	{[]string{"sudo"}, eachOne(readCarrier([]string{"sudo"}, false))},
 	{[]string{"docker:app"}, eachOne(throughDocker)},
@@ -248,6 +249,7 @@ func pasted(cases []Case) {
 		{"jenkinsfile", func(text string) string { return "sh '" + text + "'" }, readJenkinsfile},
 		{"ansible", func(text string) string { return "shell: " + text }, readAnsible},
 		{"terraform", func(text string) string { return "command = \"" + text + "\"" }, eachOne(readTerraform)},
+		{"pwsh", func(text string) string { return "ssh web1 '" + text + "'" }, readPowerShell},
 		{"ssh:web1", func(text string) string { return "ssh web1 '" + text + "'" }, eachOne(throughSSH)},
 	}
 	for _, way := range ways {
