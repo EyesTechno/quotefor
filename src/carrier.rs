@@ -1,13 +1,15 @@
 //! The commands that carry another one to where it runs, such as `ssh web1 '...'`.
 
-use crate::shell::{for_command, quoted, tokens, words_without_shell};
+use crate::shell::{for_command, for_container, quoted, tokens, words_without_shell};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Carrier {
-    /// They run a program, and it can be a shell: `docker exec app sh -c '...'`.
-    RunsProgram(String),
+    /// They run a program in this machine, and it can be a shell: `sudo sh -c '...'`.
+    Program(String),
+    /// The same, in a container: `docker exec app sh -c '...'`.
+    ContainerProgram(String),
     /// They give the text to a shell themselves: `ssh web1 '...'`.
-    RunsText(String),
+    Text(String),
 }
 
 impl Carrier {
@@ -15,15 +17,15 @@ impl Carrier {
     pub fn named(name: &str, target: Option<&str>) -> Option<Result<Carrier, String>> {
         let needs = |what: &str| Err(format!("{name} needs a {what}, as in {name}:{}", example(name)));
         let carrier = match (name, target) {
-            ("ssh", Some(host)) => Ok(Carrier::RunsText(format!("ssh {}", word(host)))),
+            ("ssh", Some(host)) => Ok(Carrier::Text(format!("ssh {}", word(host)))),
             ("ssh", None) => needs("host"),
-            ("docker", Some(container)) => Ok(Carrier::RunsProgram(format!("docker exec {}", word(container)))),
+            ("docker", Some(container)) => Ok(Carrier::ContainerProgram(format!("docker exec {}", word(container)))),
             ("docker", None) => needs("container"),
-            ("kubectl", Some(pod)) => Ok(Carrier::RunsProgram(format!("kubectl exec {} --", word(pod)))),
+            ("kubectl", Some(pod)) => Ok(Carrier::ContainerProgram(format!("kubectl exec {} --", word(pod)))),
             ("kubectl", None) => needs("pod"),
-            ("sudo", Some(user)) => Ok(Carrier::RunsProgram(format!("sudo -u {}", word(user)))),
-            ("sudo", None) => Ok(Carrier::RunsProgram("sudo".to_string())),
-            ("sh" | "bash", None) => Ok(Carrier::RunsText(format!("{name} -c"))),
+            ("sudo", Some(user)) => Ok(Carrier::Program(format!("sudo -u {}", word(user)))),
+            ("sudo", None) => Ok(Carrier::Program("sudo".to_string())),
+            ("sh" | "bash", None) => Ok(Carrier::Text(format!("{name} -c"))),
             ("sh" | "bash", Some(_)) => Err(format!("{name} goes alone, without a colon")),
             _ => return None,
         };
@@ -33,19 +35,19 @@ impl Carrier {
     /// Any other command that takes the text as its last argument, as the person writes it.
     pub fn written_by_hand(command: &str) -> Result<Carrier, String> {
         tokens(command)?;
-        Ok(Carrier::RunsText(command.trim().to_string()))
+        Ok(Carrier::Text(command.trim().to_string()))
     }
 
     pub fn carry(&self, command: &str) -> Result<String, String> {
-        let program = match self {
-            Carrier::RunsText(start) => return Ok(format!("{start} {}", quoted(command))),
-            Carrier::RunsProgram(start) => start,
+        let (program, shell) = match self {
+            Carrier::Text(start) => return Ok(format!("{start} {}", quoted(command))),
+            Carrier::Program(start) => (start, for_command(&tokens(command)?)),
+            Carrier::ContainerProgram(start) => (start, for_container(&tokens(command)?)),
         };
         if words_without_shell(command).is_some() {
             return Ok(format!("{program} {command}"));
         }
-        let shell = for_command(&tokens(command)?).name();
-        Ok(format!("{program} {shell} -c {}", quoted(command)))
+        Ok(format!("{program} {} -c {}", shell.name(), quoted(command)))
     }
 }
 
