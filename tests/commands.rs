@@ -118,6 +118,17 @@ fn what_is_wrong_is_said_and_nothing_is_written() {
 }
 
 #[test]
+fn a_command_of_bash_for_sh_is_written_with_a_note() {
+    let note = |steps: &[&str], command: &str| String::from_utf8(quotefor(steps, command).stderr).unwrap();
+    assert_eq!(written(&["sh"], "[[ -f a ]]"), "sh -c '[[ -f a ]]'\n");
+    assert!(note(&["sh"], "[[ -f a ]]").contains("use bash"));
+    assert!(note(&["compose", "docker exec app sh -c"], "echo $UID").contains("use bash"));
+    assert_eq!(note(&["sh"], "[ -f a ]"), "");
+    assert_eq!(note(&["bash"], "[[ -f a ]]"), "");
+    assert_eq!(note(&["sh", "bash"], "[[ -f a ]]"), "");
+}
+
+#[test]
 fn powershell_starts_the_program_that_carries_the_command() {
     let command = "\u{feff}echo \"$HOME\" 'a'\r\n";
     assert_eq!(written(&["pwsh", "ssh:web1"], command), "ssh web1 'echo \"$HOME\" ''a'''\n");
