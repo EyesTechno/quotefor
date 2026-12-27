@@ -1,7 +1,7 @@
 // Measures quotefor with commands that people wrote. Each file is read by the program that really reads it, and the
 // shell at the end is a program that writes down what it gets. No command is run.
 //
-//	measure seen|unseen
+//	measure seen|unseen [WHERE...]
 package main
 
 import (
@@ -59,14 +59,19 @@ func check(err error) {
 }
 
 func main() {
-	if len(os.Args) != 2 || os.Args[1] != "seen" && os.Args[1] != "unseen" {
-		fmt.Fprintln(os.Stderr, "usage: measure seen|unseen")
+	if len(os.Args) < 2 || os.Args[1] != "seen" && os.Args[1] != "unseen" {
+		fmt.Fprintln(os.Stderr, "usage: measure seen|unseen [WHERE...]")
 		os.Exit(2)
 	}
 	wantSeen := os.Args[1] == "seen"
 	check(os.MkdirAll("results", 0o755))
 	measure(os.Args[1]+"-one-liners", oneLiners(wantSeen))
 	measure(os.Args[1]+"-scripts", scripts(wantSeen))
+}
+
+// isWanted is true for the places in the command line, or for all of them if there are none.
+func isWanted(place string) bool {
+	return len(os.Args) == 2 || slices.Contains(os.Args[2:], place)
 }
 
 func measure(sample string, all []Case) {
@@ -79,7 +84,9 @@ func measure(sample string, all []Case) {
 	fmt.Printf("%s: %d, and %d more that are not complete commands\n", sample, len(cases), len(all)-len(cases))
 	var report strings.Builder
 	for _, to := range destinations {
-		measureDestination(to, cases, &report)
+		if isWanted(to.steps[0]) {
+			measureDestination(to, cases, &report)
+		}
 	}
 	pasted(cases)
 	check(os.WriteFile("results/"+sample+".txt", []byte(report.String()), 0o600))
@@ -243,6 +250,9 @@ func pasted(cases []Case) {
 		{"ssh:web1", func(text string) string { return "ssh web1 '" + text + "'" }, eachOne(throughSSH)},
 	}
 	for _, way := range ways {
+		if !isWanted(way.name) {
+			continue
+		}
 		var all []*Written
 		for _, one := range cases {
 			if text := way.wrap(one.Text); !strings.Contains(text, "\n") && len(text) <= longestCronCommand {

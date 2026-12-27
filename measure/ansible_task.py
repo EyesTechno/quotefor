@@ -4,8 +4,11 @@ import sys
 
 from ansible.parsing.dataloader import DataLoader
 from ansible.parsing.mod_args import ModuleArgsParser
+from ansible.plugins.loader import init_plugin_loader
 from ansible.template import Templar
 
+# Without it, Ansible only finds the modules by their short name.
+init_plugin_loader()
 loader = DataLoader()
 
 

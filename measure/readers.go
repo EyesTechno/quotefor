@@ -144,6 +144,9 @@ for text in sys.stdin.read().split("\0"):
 // inOneProcess gives all the texts to a program that writes, for each one, a line with a list of arguments or null.
 func inOneProcess(program ...string) func([]*Written) {
 	return func(all []*Written) {
+		if len(all) == 0 {
+			return
+		}
 		var texts []string
 		for _, one := range all {
 			texts = append(texts, one.Text)
