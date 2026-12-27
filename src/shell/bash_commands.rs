@@ -38,9 +38,15 @@ const BASH_FORMATS: [&str; 3] = ["%q", "%(", r"\x"];
 /// Looks at the first word of each command, and at what comes after it.
 pub fn has_bash_command(pieces: &[Token]) -> bool {
     let mut command: Option<&str> = None;
+    // The ones that go on after a `$(...)` that is inside them.
+    let mut outer_commands: Vec<Option<&str>> = Vec::new();
     let mut previous: Option<&Token> = None;
     for (index, piece) in pieces.iter().enumerate() {
-        if starts_command(piece) {
+        if piece.kind == Kind::OpenCommand {
+            outer_commands.push(command.take());
+        } else if piece.kind == Kind::CloseCommand {
+            command = outer_commands.pop().flatten();
+        } else if starts_command(piece) {
             command = None;
         }
         if command == Some("printf") && BASH_FORMATS.iter().any(|format| piece.text.contains(format)) {
@@ -53,12 +59,8 @@ pub fn has_bash_command(pieces: &[Token]) -> bool {
         }
         let is_whole_word = !pieces.get(index + 1).is_some_and(Token::is_part_of_word);
         match command {
-            None if piece.text.contains('=') => {
-                let is_list = pieces.get(index + 1).is_some_and(|next| next.kind == Kind::OpenGroup);
-                if is_list || piece.text.contains("+=") {
-                    return true;
-                }
-            }
+            None if piece.text.contains("+=") => return true,
+            None if piece.text.contains('=') => {}
             None => {
                 command = Some(piece.text);
                 if is_whole_word && BASH_COMMANDS.contains(&piece.text) {
@@ -79,9 +81,7 @@ fn starts_command(piece: &Token) -> bool {
             piece.kind,
             Kind::Newline
                 | Kind::Keyword
-                | Kind::OpenCommand
                 | Kind::OpenGroup
-                | Kind::CloseCommand
                 | Kind::CloseGroup
                 | Kind::PatternEnd
                 | Kind::FunctionParens

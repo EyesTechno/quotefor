@@ -128,6 +128,7 @@ The first count gave one command and one script more as changed, but the mistake
 - `cmd` of Windows, and commands written in the language of PowerShell: yours is always for `sh` or `bash`.
 - Remote users whose shell is not like `sh`, such as fish.
 - The cron of BusyBox, in Alpine: there `%` is a normal character, so paste the command as it is.
+- Choose how `echo 'a\nb'` is written: the `sh` of Debian makes a line break of the `\n`, and `bash` does not. With `printf 'a\nb\n'` it is the same everywhere.
 - Hide secrets: the command is written as it is.
 
 ## Development

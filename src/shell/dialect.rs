@@ -1,7 +1,7 @@
 //! Which shell a command needs. Many files run it with `sh`, which does not understand everything that bash does.
 
 use super::bash_commands::has_bash_command;
-use super::lexer::tokens;
+use super::lexer::{tokens, REDIRECTIONS};
 use super::token::{Kind, Token};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,7 +31,10 @@ impl Shell {
 const BASH_KEYWORDS: [&str; 5] = ["[[", "function", "select", "coproc", "time"];
 const BASH_OPERATORS: [&str; 6] = ["<<<", "&>", "&>>", "|&", ";&", ";;&"];
 /// In `sh` they are empty, and it does not say it.
-const BASH_VARIABLES: [&str; 24] = [
+const BASH_VARIABLES: [&str; 26] = [
+    // The last word of the command before: `mkdir a && cd $_`.
+    "_",
+    "LINENO",
     "RANDOM",
     "SRANDOM",
     "SECONDS",
@@ -78,6 +81,23 @@ fn needs_bash(pieces: &[Token]) -> bool {
         || pieces.windows(2).any(|pair| is_bash_pair(&pair[0], &pair[1]))
         || (0..pieces.len()).any(|index| only_reads_a_file(&pieces[index..]) || writes_errors_too(&pieces[index..]))
         || has_bash_command(pieces)
+        || has_bash_in_here_document(pieces)
+}
+
+/// Without quotes in its `EOF`, the shell reads what is inside as in double quotes.
+fn has_bash_in_here_document(pieces: &[Token]) -> bool {
+    let operators = pieces.iter().enumerate().filter(|(_, piece)| piece.is_operator(&["<<", "<<-"]));
+    let are_plain = operators
+        .map(|(index, _)| without_blank(&pieces[index + 1..]).first().is_some_and(|piece| piece.kind == Kind::Plain));
+    let documents = pieces.iter().filter(|piece| piece.kind == Kind::HereDocument);
+    documents.zip(are_plain).any(|(document, is_plain)| {
+        // Its own quotes mean nothing, and would end the text.
+        is_plain && text_needs_bash(&format!("\"{}\"", document.text.replace('"', " ")))
+    })
+}
+
+fn text_needs_bash(text: &str) -> bool {
+    tokens(text).is_ok_and(|pieces| needs_bash(&pieces))
 }
 
 fn has_bash_shebang(pieces: &[Token]) -> bool {
@@ -95,10 +115,7 @@ fn is_only_in_bash(piece: &Token) -> bool {
         Kind::DoubleQuote => piece.text == "$\"",
         Kind::OpenCommand => piece.text != "$(",
         Kind::Arithmetic => is_bash_arithmetic(piece.text),
-        Kind::Backticks => {
-            let inside = piece.text.trim_matches('`').replace(r"\`", "`");
-            tokens(&inside).is_ok_and(|pieces| needs_bash(&pieces))
-        }
+        Kind::Backticks => text_needs_bash(&piece.text.trim_matches('`').replace(r"\`", "`")),
         Kind::Braces => is_bash_expansion(&piece.text[2..piece.text.len() - 1]),
         Kind::Plain => has_brace_list(piece.text) || BASH_CONNECTIONS.iter().any(|start| piece.text.starts_with(start)),
         _ => false,
@@ -122,14 +139,30 @@ fn split_name(text: &str) -> (&str, &str) {
 fn is_bash_arithmetic(text: &str) -> bool {
     let mut names = text.split(|character: char| character != '_' && !character.is_ascii_alphanumeric());
     text.starts_with("((")
-        || ["++", "**", "<<<"].iter().any(|operator| text.contains(operator))
+        || ["++", "--", "**", "<<<", ","].iter().any(|operator| text.contains(operator))
         || names.any(|name| BASH_VARIABLES.contains(&name))
+        || has_number_with_base(text)
+}
+
+/// `10#08` or `16#ff`, but not `${1#a}` or `a1#b`.
+fn has_number_with_base(text: &str) -> bool {
+    let ends_with_number = |before: &str| {
+        let rest = before.trim_end_matches(|character: char| character.is_ascii_digit());
+        rest.len() < before.len() && rest.ends_with([' ', '(', '+', '-', '*', '/', '%', '=', '<', '>'])
+    };
+    text.match_indices('#').any(|(index, _)| ends_with_number(&text[..index]))
 }
 
 fn is_bash_pair(before: &Token, next: &Token) -> bool {
     match (before.kind, next.kind) {
         // `!(a|b)` or `@(a|b)`
-        (Kind::Plain, Kind::OpenGroup) => before.text.ends_with(['!', '@', '?', '*', '+']),
+        // and the list of `a=(b c)` or `local a=(b c)`
+        (Kind::Plain, Kind::OpenGroup) => before.text.ends_with(['!', '@', '?', '*', '+', '=']),
+        // `exec 200> file`. For `sh` only one digit is the number of a file, and `200` is a word.
+        (Kind::Plain, Kind::Operator) => {
+            let is_number = before.text.len() > 1 && before.text.chars().all(|character| character.is_ascii_digit());
+            is_number && next.is_operator(&REDIRECTIONS)
+        }
         // `$[1 + 2]`
         (Kind::Plain, Kind::Plain) => before.text == "$" && next.text.starts_with('['),
         _ => false,
@@ -171,10 +204,14 @@ fn is_bash_expansion(inside: &str) -> bool {
     if name.is_empty() && operation.len() > 1 && operation.starts_with('!') {
         return true;
     }
-    match operation.strip_prefix(':') {
+    let is_only_in_bash = match operation.strip_prefix(':') {
         Some(rest) => !rest.starts_with(['-', '=', '+', '?']),
         None => operation.starts_with(['/', '^', ',', '[', '@']) && !name.is_empty(),
-    }
+    };
+    // `${a%%[^0-9]*}`: in `sh` the pattern of "not a digit" is `[!0-9]`.
+    let has_bash_pattern = operation.starts_with(['%', '#']) && operation.contains("[^");
+    // `${a%"${b/c/d}"}`. The letter keeps the `#` of `${a#b}` from starting a comment.
+    is_only_in_bash || has_bash_pattern || text_needs_bash(&format!("x{operation}"))
 }
 
 /// `{a,b}` or `{1..9}`
@@ -208,6 +245,11 @@ mod tests {
             "read -r a; set -eu; local a=1",
             "printf '%s %d' a 1",
             "echo $UIDS \"$@\" ${@}",
+            "echo ${a:-source} ${a#time} ${a%[0-9]*} ${a:-\"${b%c}\"}",
+            "echo $((${#a} + ${1#b} - -1)) 20 > a; ls 2> a",
+            "cat <<'E'\n${a/b/c}\nE",
+            "cat <<E\n\"a\": \"it's ${a:-b} source\"\nE",
+            "[ $(echo ==) = a ]; echo $(test a) ==",
             "sudo time ls",
         ] {
             assert_eq!(shell(command), Shell::Sh, "{command}");
@@ -234,6 +276,9 @@ mod tests {
             "echo $'a\\tb'",
             "ls !(*.txt)",
             "echo `cat <<< a`",
+            "f() { local a=(b c); }",
+            "echo ${a%\"${b/c}\"}",
+            "cat <<E\n\"a\": \"${b:0:7}\"\nE",
         ] {
             assert_eq!(shell(command), Shell::Bash, "{command}");
         }
@@ -267,6 +312,13 @@ mod tests {
             r"printf '\x1b[0m'",
             "ls >& log",
             "echo > /dev/tcp/db/5432",
+            "mkdir a && cd $_",
+            "echo ${a%%[^0-9]*}",
+            "echo $((10#08 + 1))",
+            "a=3; echo $((--a))",
+            "exec 200> lock; flock 200",
+            "[ $(id -u) == 0 ]",
+            "[ \"$(uname)\" == Linux ]",
         ] {
             assert_eq!(shell(command), Shell::Bash, "{command}");
         }
