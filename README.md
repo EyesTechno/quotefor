@@ -136,7 +136,7 @@ The first count gave one command and one script more as changed, but the mistake
 cargo test
 ```
 
-`src/shell` reads the command, `src/place` has the rules to write each file, `src/origin` the ones to read it, and `src/carrier.rs` the commands that carry another one. `measure/` repeats the numbers above, in a container for arm64 Linux with Rust and GCC: `collect.sh` downloads the commands and the programs that read them, `build.sh` builds, and `tools/measure unseen` counts. If a command does not arrive the same, open an issue with it, after taking out private names.
+If a command does not arrive the same, open an issue with it, after taking out private names. [CONTRIBUTING.md](CONTRIBUTING.md) says where each thing is, how to add a kind of file and how to repeat the numbers above.
 
 ## License
 
