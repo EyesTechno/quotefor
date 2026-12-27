@@ -1,6 +1,6 @@
 //! The files where a command can go. Each one reads some characters in its own way before the shell sees them.
 
-use crate::shell::{for_command, quoted, tokens, words_without_shell};
+use crate::shell::{for_command, for_container, quoted, tokens, words_without_shell, Shell, Token};
 
 mod crontab;
 mod kubernetes;
@@ -53,11 +53,13 @@ impl Place {
             Place::Crontab { schedule } => crontab::line(schedule.as_deref(), &for_sh(command)?)?,
             Place::Makefile => format!("\t{}", double_dollars(&for_sh(command)?)),
             Place::PackageJson => literal::json(&for_sh(command)?),
-            Place::Systemd => systemd::exec_start(&arguments(command)?),
-            Place::Dockerfile => format!("CMD {}", literal::json_list(&arguments(command)?)),
-            Place::Python => format!("subprocess.run({})", literal::json_list(&arguments(command)?)),
-            Place::Compose => literal::yaml_command(&escaped(arguments(command)?, double_dollars)),
-            Place::Kubernetes => literal::yaml_command(&escaped(arguments(command)?, kubernetes::escape)),
+            Place::Systemd => systemd::exec_start(&arguments(command, for_command)?),
+            Place::Python => format!("subprocess.run({})", literal::json_list(&arguments(command, for_command)?)),
+            Place::Dockerfile => format!("CMD {}", literal::json_list(&arguments(command, for_container)?)),
+            Place::Compose => literal::yaml_command(&escaped(arguments(command, for_container)?, double_dollars)),
+            Place::Kubernetes => {
+                literal::yaml_command(&escaped(arguments(command, for_container)?, kubernetes::escape))
+            }
         })
     }
 }
@@ -66,17 +68,17 @@ impl Place {
 fn for_sh(command: &str) -> Result<String, String> {
     let shell = for_command(&tokens(command)?);
     Ok(match shell {
-        crate::shell::Shell::Sh => command.to_string(),
-        crate::shell::Shell::Bash => format!("{} -c {}", shell.name(), quoted(command)),
+        Shell::Sh => command.to_string(),
+        Shell::Bash => format!("{} -c {}", shell.name(), quoted(command)),
     })
 }
 
 /// The program and its arguments, with a shell only if the command needs it.
-fn arguments(command: &str) -> Result<Vec<String>, String> {
+fn arguments(command: &str, choose_shell: fn(&[Token]) -> Shell) -> Result<Vec<String>, String> {
     if let Some(words) = words_without_shell(command) {
         return Ok(words);
     }
-    let shell = for_command(&tokens(command)?).name();
+    let shell = choose_shell(&tokens(command)?).name();
     Ok(vec![shell.to_string(), "-c".to_string(), command.to_string()])
 }
 

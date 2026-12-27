@@ -1,5 +1,6 @@
 //! Which shell a command needs. Many files run it with `sh`, which does not understand everything that bash does.
 
+use super::bash_commands::has_bash_command;
 use super::lexer::tokens;
 use super::token::{Kind, Token};
 
@@ -16,45 +17,67 @@ impl Shell {
             Shell::Bash => "bash",
         }
     }
+
+    fn bash_if(needs_bash: bool) -> Shell {
+        if needs_bash {
+            Shell::Bash
+        } else {
+            Shell::Sh
+        }
+    }
 }
 
-const BASH_KEYWORDS: [&str; 4] = ["[[", "function", "select", "coproc"];
+/// `time` is here because in many systems it is only a word of bash, and not a program.
+const BASH_KEYWORDS: [&str; 5] = ["[[", "function", "select", "coproc", "time"];
 const BASH_OPERATORS: [&str; 6] = ["<<<", "&>", "&>>", "|&", ";&", ";;&"];
-const BASH_COMMANDS: [&str; 12] = [
-    "source",
-    "declare",
-    "typeset",
-    "shopt",
-    "mapfile",
-    "readarray",
-    "let",
-    "pushd",
-    "popd",
-    "disown",
-    "enable",
-    "compgen",
+/// In `sh` they are empty, and it does not say it.
+const BASH_VARIABLES: [&str; 24] = [
+    "RANDOM",
+    "SRANDOM",
+    "SECONDS",
+    "EPOCHSECONDS",
+    "EPOCHREALTIME",
+    "UID",
+    "EUID",
+    "GROUPS",
+    "REPLY",
+    "OSTYPE",
+    "HOSTTYPE",
+    "MACHTYPE",
+    "PIPESTATUS",
+    "FUNCNAME",
+    "DIRSTACK",
+    "BASH",
+    "BASHPID",
+    "BASHOPTS",
+    "BASH_COMMAND",
+    "BASH_LINENO",
+    "BASH_REMATCH",
+    "BASH_SOURCE",
+    "BASH_VERSINFO",
+    "BASH_VERSION",
 ];
-/// Commands that `sh` has too, with an option that it does not have.
-const BASH_OPTIONS: [(&str, &[&str]); 5] = [
-    ("read", &["-a", "-d", "-n", "-N", "-p", "-s", "-t", "-ra", "-rd", "-rn", "-rp", "-rs", "-sp", "-rsp"]),
-    ("echo", &["-e", "-ne", "-en", "-E"]),
-    ("export", &["-f"]),
-    ("printf", &["-v"]),
-    ("trap", &["ERR", "DEBUG", "RETURN"]),
-];
-const BASH_VARIABLES: [&str; 8] =
-    ["RANDOM", "SECONDS", "PIPESTATUS", "FUNCNAME", "BASH_SOURCE", "BASH_VERSION", "BASH_REMATCH", "EPOCHSECONDS"];
+/// Bash gives it a value, and a container has it already for every program.
+const HOST_NAME: &str = "HOSTNAME";
+/// Bash opens a connection when a command reads or writes there.
+const BASH_CONNECTIONS: [&str; 2] = ["/dev/tcp/", "/dev/udp/"];
 
+/// The shell for a command that runs in a machine.
 pub fn for_command(pieces: &[Token]) -> Shell {
-    let uses_bash = has_bash_shebang(pieces)
+    Shell::bash_if(needs_bash(pieces) || pieces.iter().any(|piece| variable_name(piece) == Some(HOST_NAME)))
+}
+
+/// The shell for a command that runs in a container, where often there is no bash.
+pub fn for_container(pieces: &[Token]) -> Shell {
+    Shell::bash_if(needs_bash(pieces))
+}
+
+fn needs_bash(pieces: &[Token]) -> bool {
+    has_bash_shebang(pieces)
         || pieces.iter().any(is_only_in_bash)
-        || pieces.windows(2).any(|pair| is_bash_pattern(&pair[0], &pair[1]))
-        || has_bash_command(pieces);
-    if uses_bash {
-        Shell::Bash
-    } else {
-        Shell::Sh
-    }
+        || pieces.windows(2).any(|pair| is_bash_pair(&pair[0], &pair[1]))
+        || (0..pieces.len()).any(|index| only_reads_a_file(&pieces[index..]) || writes_errors_too(&pieces[index..]))
+        || has_bash_command(pieces)
 }
 
 fn has_bash_shebang(pieces: &[Token]) -> bool {
@@ -62,36 +85,90 @@ fn has_bash_shebang(pieces: &[Token]) -> bool {
 }
 
 fn is_only_in_bash(piece: &Token) -> bool {
+    if variable_name(piece).is_some_and(|name| BASH_VARIABLES.contains(&name)) {
+        return true;
+    }
     match piece.kind {
         Kind::Keyword => piece.is_keyword(&BASH_KEYWORDS),
         Kind::Operator => piece.is_operator(&BASH_OPERATORS),
         Kind::AnsiC => true,
         Kind::DoubleQuote => piece.text == "$\"",
         Kind::OpenCommand => piece.text != "$(",
-        Kind::Arithmetic => {
-            piece.text.starts_with("((") || ["++", "**", "<<<"].iter().any(|operator| piece.text.contains(operator))
-        }
+        Kind::Arithmetic => is_bash_arithmetic(piece.text),
         Kind::Backticks => {
             let inside = piece.text.trim_matches('`').replace(r"\`", "`");
-            tokens(&inside).is_ok_and(|pieces| for_command(&pieces) == Shell::Bash)
+            tokens(&inside).is_ok_and(|pieces| needs_bash(&pieces))
         }
-        Kind::Variable => BASH_VARIABLES.contains(&&piece.text[1..]),
         Kind::Braces => is_bash_expansion(&piece.text[2..piece.text.len() - 1]),
-        Kind::Plain => has_brace_list(piece.text),
+        Kind::Plain => has_brace_list(piece.text) || BASH_CONNECTIONS.iter().any(|start| piece.text.starts_with(start)),
         _ => false,
     }
 }
 
-/// `!(a|b)` or `@(a|b)`
-fn is_bash_pattern(before: &Token, group: &Token) -> bool {
-    group.kind == Kind::OpenGroup && before.kind == Kind::Plain && before.text.ends_with(['!', '@', '?', '*', '+'])
+/// The name in `$name` or `${name...}`.
+fn variable_name<'a>(piece: &Token<'a>) -> Option<&'a str> {
+    match piece.kind {
+        Kind::Variable => Some(&piece.text[1..]),
+        Kind::Braces => Some(split_name(&piece.text[2..]).0),
+        _ => None,
+    }
 }
 
-/// `${name/a/b}`,`${name:1:2}`, `${name^^}`, `${name[0]}` or `${!name}`, by what is between the braces.
+fn split_name(text: &str) -> (&str, &str) {
+    let end = text.find(|character: char| character != '_' && !character.is_ascii_alphanumeric());
+    text.split_at(end.unwrap_or(text.len()))
+}
+
+fn is_bash_arithmetic(text: &str) -> bool {
+    let mut names = text.split(|character: char| character != '_' && !character.is_ascii_alphanumeric());
+    text.starts_with("((")
+        || ["++", "**", "<<<"].iter().any(|operator| text.contains(operator))
+        || names.any(|name| BASH_VARIABLES.contains(&name))
+}
+
+fn is_bash_pair(before: &Token, next: &Token) -> bool {
+    match (before.kind, next.kind) {
+        // `!(a|b)` or `@(a|b)`
+        (Kind::Plain, Kind::OpenGroup) => before.text.ends_with(['!', '@', '?', '*', '+']),
+        // `$[1 + 2]`
+        (Kind::Plain, Kind::Plain) => before.text == "$" && next.text.starts_with('['),
+        _ => false,
+    }
+}
+
+/// `>& file`, and not `>&2` or `>&-`.
+fn writes_errors_too(pieces: &[Token]) -> bool {
+    let [operator, rest @ ..] = pieces else { return false };
+    let is_descriptor = |text: &str| text.starts_with(|character: char| character == '-' || character.is_ascii_digit());
+    let is_file = |piece: &Token| piece.kind == Kind::Plain && !is_descriptor(piece.text);
+    operator.is_operator(&[">&"]) && without_blank(rest).first().is_some_and(is_file)
+}
+
+/// `$(< file)`. In `sh` it gives nothing, and says nothing.
+fn only_reads_a_file(pieces: &[Token]) -> bool {
+    let [open, rest @ ..] = pieces else { return false };
+    let [operator, rest @ ..] = without_blank(rest) else { return false };
+    let from_file = without_blank(rest);
+    let is_in_word = |piece: &&Token| piece.is_part_of_word() && piece.kind != Kind::CloseCommand;
+    let after_file = without_blank(&from_file[from_file.iter().take_while(is_in_word).count()..]);
+    let is_closed = after_file.first().is_some_and(|piece| piece.kind == Kind::CloseCommand);
+    open.kind == Kind::OpenCommand && operator.is_operator(&["<"]) && is_closed
+}
+
+fn without_blank<'a, 'b>(pieces: &'a [Token<'b>]) -> &'a [Token<'b>] {
+    match pieces {
+        [first, rest @ ..] if first.kind == Kind::Blank => rest,
+        _ => pieces,
+    }
+}
+
+/// `${name/a/b}`,`${name:1:2}`, `${name^^}`, `${name[0]}`, `${@:2}` or `${!name}`, by what is between the braces.
 fn is_bash_expansion(inside: &str) -> bool {
-    let name_end = inside.find(|character: char| character != '_' && !character.is_ascii_alphanumeric());
-    let (name, operation) = inside.split_at(name_end.unwrap_or(inside.len()));
-    if BASH_VARIABLES.contains(&name) || name.is_empty() && operation.len() > 1 && operation.starts_with('!') {
+    let (name, operation) = match inside.strip_prefix(['@', '*']) {
+        Some(operation) => ("@", operation),
+        None => split_name(inside),
+    };
+    if name.is_empty() && operation.len() > 1 && operation.starts_with('!') {
         return true;
     }
     match operation.strip_prefix(':') {
@@ -107,68 +184,8 @@ fn has_brace_list(text: &str) -> bool {
     inside.contains(',') || inside.contains("..")
 }
 
-/// Looks at the first word of each command, and at the options that come after it.
-fn has_bash_command(pieces: &[Token]) -> bool {
-    let mut command: Option<&str> = None;
-    let mut previous: Option<&Token> = None;
-    for (index, piece) in pieces.iter().enumerate() {
-        if starts_command(piece) {
-            command = None;
-        }
-        let is_word = piece.kind == Kind::Plain && !previous.is_some_and(Token::leaves_word_open);
-        previous = Some(piece);
-        if !is_word {
-            continue;
-        }
-        let is_whole_word = !pieces.get(index + 1).is_some_and(Token::is_part_of_word);
-        match command {
-            None if piece.text.contains('=') => {
-                let is_list = pieces.get(index + 1).is_some_and(|next| next.kind == Kind::OpenGroup);
-                if is_list || piece.text.contains("+=") {
-                    return true;
-                }
-            }
-            None => {
-                command = Some(piece.text);
-                if is_whole_word && BASH_COMMANDS.contains(&piece.text) {
-                    return true;
-                }
-            }
-            Some(command) if is_bash_argument(command, piece.text) => return true,
-            Some(_) => {}
-        }
-    }
-    false
-}
-
-fn starts_command(piece: &Token) -> bool {
-    let is_control = piece.kind == Kind::Operator && piece.text.starts_with(['|', '&', ';']);
-    is_control
-        || matches!(
-            piece.kind,
-            Kind::Newline
-                | Kind::Keyword
-                | Kind::OpenCommand
-                | Kind::OpenGroup
-                | Kind::CloseCommand
-                | Kind::CloseGroup
-                | Kind::PatternEnd
-                | Kind::FunctionParens
-        )
-}
-
-fn is_bash_argument(command: &str, argument: &str) -> bool {
-    let has_option = |(name, options): &(&str, &[&str])| *name == command && options.contains(&argument);
-    match command {
-        "[" | "test" => argument == "==",
-        "set" => argument == "pipefail",
-        _ => BASH_OPTIONS.iter().any(has_option),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::super::lexer::tokens;
     use super::*;
 
     fn shell(command: &str) -> Shell {
@@ -184,6 +201,14 @@ mod tests {
             "find . -name '*.txt' -exec rm {} +",
             "echo source $((1 + 2))",
             "f() { ls; }; f > a 2>&1",
+            "kill -TERM $! && kill -9 1",
+            "trap 'rm a' EXIT INT",
+            "echo -hello $(cat < a) $(< a wc)",
+            "echo a >&2; exec 3>&-",
+            "read -r a; set -eu; local a=1",
+            "printf '%s %d' a 1",
+            "echo $UIDS \"$@\" ${@}",
+            "sudo time ls",
         ] {
             assert_eq!(shell(command), Shell::Sh, "{command}");
         }
@@ -212,5 +237,45 @@ mod tests {
         ] {
             assert_eq!(shell(command), Shell::Bash, "{command}");
         }
+    }
+
+    #[test]
+    fn what_sh_does_in_another_way_needs_bash() {
+        for command in [
+            "chown $UID a",
+            "echo ${EUID}",
+            "echo $((RANDOM % 9))",
+            "while read; do echo \"$REPLY\"; done",
+            "echo $(< a)",
+            "rm $(<\"$list\")",
+            "echo ${@:2}",
+            "echo $[1 + 2]",
+            "time make",
+            "kill -SIGTERM 1",
+            "kill -s SIGHUP 1",
+            "trap 'rm a' SIGINT",
+            "trap 'echo a' ERR",
+            "read -rsn1 key",
+            "read -t5 key",
+            "echo -nE a",
+            "set -eE",
+            "f() { local -r a=1; }",
+            "type -p ls",
+            "wait -n",
+            "[ -v a ]",
+            "printf '%q' a",
+            r"printf '\x1b[0m'",
+            "ls >& log",
+            "echo > /dev/tcp/db/5432",
+        ] {
+            assert_eq!(shell(command), Shell::Bash, "{command}");
+        }
+    }
+
+    #[test]
+    fn a_container_has_the_name_of_the_host_without_bash() {
+        let command = "tar -cf $HOSTNAME.tar ${HOSTNAME}";
+        assert_eq!(shell(command), Shell::Bash);
+        assert_eq!(for_container(&tokens(command).unwrap()), Shell::Sh);
     }
 }

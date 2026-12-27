@@ -1,5 +1,6 @@
 //! What the program knows about shell commands: it reads them, and never runs them.
 
+mod bash_commands;
 mod dialect;
 mod lexer;
 mod one_line;
@@ -8,7 +9,7 @@ mod span;
 mod token;
 mod words;
 
-pub use dialect::{for_command, Shell};
+pub use dialect::{for_command, for_container, Shell};
 pub use lexer::tokens;
 pub use one_line::{one_line, through_printf};
 pub use quote::quoted;
